@@ -1,0 +1,18 @@
+VECTOR DOMINION WEB v2
+
+Performance and frame pacing
+- Replaced large variable-delta browser updates with a 60 Hz fixed simulation step.
+- Limited browser catch-up to two physics steps after a delayed frame.
+- Reduced the internal Web canvas from 960x540 to 896x504.
+- Reduced Web clouds, terrain draw range, exhaust particles and explosion particles.
+- Web particle cap reduced to 260 for steadier long-session performance.
+
+Audio stability
+- Web mixer now uses 24000 Hz with a 2048-sample buffer.
+- Engine and afterburner loops use seamless periodic noise instead of raw random-noise seams.
+- Radar and seeker tones are rate-limited instead of restarting every frame.
+
+HUD visibility
+- Replaced large stacked warning banners with one compact prioritized alert strip.
+- Missile, low-altitude, radar-lock and high-altitude notices no longer stack.
+- New-wave, reload and weapon-status messages are smaller and moved toward screen edges.

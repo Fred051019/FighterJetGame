@@ -1,0 +1,5 @@
+Vector Dominion is an independent fictional game project.
+
+The VX-27 Nighttalon airframe, SRM-5 missile, LRM-15 missile and GX-20 cannon names are fictional identifiers created for this project. The project is not affiliated with, sponsored by, or endorsed by any aircraft manufacturer, weapons manufacturer, military service or government agency.
+
+Renaming reduces obvious branding risk but is not a legal clearance. Before commercial release, perform a formal trademark search in the countries where the game will be sold and review all art, audio, fonts and code dependencies for commercial-use rights.

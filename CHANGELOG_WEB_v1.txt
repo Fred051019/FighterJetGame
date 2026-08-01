@@ -1,0 +1,13 @@
+VECTOR DOMINION WEB v1
+
+- Converted the desktop loop to an asynchronous Pygbag loop.
+- Added PEP 723 dependencies for pygame-ce and NumPy.
+- Added browser detection with sys.platform == "emscripten".
+- Tuned the browser default to 960x540, PERFORMANCE quality, four enemies, and
+  fourteen cloud clusters.
+- Replaced packaged WAV warnings with compressed 24 kHz mono OGG files.
+- Kept continuous wind/engine audio silent until combat starts.
+- Avoided browser-incompatible mouse pointer warping and sys.exit().
+- Added local-test and archive build scripts.
+- Added 1/2 keyboard missile controls for browser compatibility.
+- Added a web-only particle cap and lighter explosion effects.
