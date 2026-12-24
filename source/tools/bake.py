@@ -1,0 +1,157 @@
+"""Bake phone-sized assets from the PC version of Vector Dominion.
+usage: python bake.py <PC project>/native <output assets folder>
+Output space is three.js: +X right, +Y up, -Z forward (the PC game is left-handed, +Z forward)."""
+import io, json, math, os, subprocess, sys, zipfile, zlib
+import numpy as np
+from PIL import Image
+
+SRC, OUT = os.path.abspath(sys.argv[1]), os.path.abspath(sys.argv[2])
+sys.path.insert(0, SRC); os.chdir(SRC)
+os.environ.update(SDL_VIDEODRIVER="dummy", SDL_AUDIODRIVER="dummy")
+os.makedirs(OUT + "/tex", exist_ok=True); os.makedirs(OUT + "/snd", exist_ok=True)
+index = {"models": {}, "batches": {}}
+LEG_X = {"F22": (.42, 1.15), "F16": (.4, 0), "F15": (.4, .9), "F35": (.36, 0), "F18": (.6, 0)}
+
+
+def pack(name, meshes):
+    """meshes: list of (meta, pos, nor, uv|None, col|None, idx) -> one deflated file."""
+    blob, metas = b"", []
+    for meta, P, N, U, C, I in meshes:
+        P = np.asarray(P, np.float32); lo, hi = P.min(0), P.max(0); sc = np.maximum(hi - lo, 1e-6)
+        q = np.round((P - lo) / sc * 65535).astype("<u2")
+        n = np.clip(np.round(np.asarray(N) * 127), -127, 127).astype("i1")
+        parts = [("p", q.T.tobytes()), ("n", n.T.tobytes())]
+        if U is not None: parts.append(("u", np.asarray(U, "<f4").T.tobytes()))
+        if C is not None: parts.append(("c", np.asarray(C, "u1").T.tobytes()))
+        parts.append(("i", np.asarray(I, "<u4").tobytes() if len(P) > 65535 else np.asarray(I, "<u2").tobytes()))
+        m = dict(meta, nv=len(P), ni=len(I), lo=lo.tolist(), sc=sc.tolist(), at={})
+        for k, b in parts:
+            blob += b"\0" * (-len(blob) % 4); m["at"][k] = len(blob); blob += b
+        metas.append(m)
+    open(f"{OUT}/{name}.bin", "wb").write(zlib.compress(blob, 9))
+    return metas
+
+
+def flip(P, N, I):
+    P, N = np.array(P, float), np.array(N, float); P[:, 2] *= -1; N[:, 2] *= -1
+    return P, N, np.asarray(I).reshape(-1, 3)[:, ::-1].ravel()
+
+
+def compact(P, N, U, C, I):
+    used, inv = np.unique(I, return_inverse=True)
+    return P[used], N[used], None if U is None else U[used], None if C is None else C[used], inv
+
+
+def leg_of(c, key):
+    x = abs(c[0]); a, b = LEG_X[key]
+    if c[2] > 1.55: return 0 if x < a else 3
+    return 3 if x < b else (1 if c[0] > 0 else 2)
+
+
+def flat(V, F, C):
+    P = V[F].reshape(-1, 3); n = np.cross(P[1::3] - P[0::3], P[2::3] - P[0::3])
+    n /= np.maximum(1e-9, np.linalg.norm(n, axis=1))[:, None]
+    P, N, I = flip(P, np.repeat(n, 3, 0), np.arange(len(P)))
+    q = np.round(np.c_[P, N * 4, np.repeat(C, 3, 0)], 3); _, a, inv = np.unique(q, axis=0, return_index=True, return_inverse=True)
+    return P[a], N[a], np.repeat(C, 3, 0)[a].astype(np.uint8), inv.ravel()[I]
+
+
+zt = zipfile.ZipFile("assets/gpu/textures.zip")
+for key in ["F22", "F16", "F15", "F35", "F18", "B52", "B1", "B2", "CARRIER"]:
+    f = np.load(f"assets/gpu/{key}.npz"); v, idx, subs = f["v"], f["i"], f["s"]
+    out, texs = [], {}
+    P0, N0 = v["p"].astype(float), v["n"][:, :3] / 127.0
+    if key == "CARRIER":
+        import scenery; P0 = scenery.clear_lane(P0)
+    for kind, a, n, t0, t1, t2 in subs.tolist():
+        if key == "F18" and kind == 1: continue
+        I = idx[a:a + n]
+        if key == "CARRIER": t1 = -1
+        for t, size in ((t0, 2048 if key == "CARRIER" else 1024), (t1, 1024), (t2, 512)):
+            if t >= 0 and t not in texs:
+                im = Image.open(io.BytesIO(zt.read(f"{key}_{t}.jpg"))).convert("RGB"); s = min(1, size / max(im.size))
+                if s < 1: im = im.resize((round(im.width * s), round(im.height * s)), Image.LANCZOS)
+                texs[t] = f"{key}_{t}.jpg"; im.save(f"{OUT}/tex/{key}_{t}.jpg", quality=84, progressive=False)
+        tri = I.reshape(-1, 3)
+        groups = {None: tri}
+        if kind == 1:
+            g = np.array([leg_of(c, key) for c in P0[tri].mean(1)]); groups = {q: tri[g == q] for q in range(4)}
+        for leg, T in groups.items():
+            if not len(T): continue
+            P, N, J = flip(P0, N0, T.ravel()); P, N, U, C, J = compact(P, N, v["uv"].astype(np.float32), v["c"][:, :3], J)
+            plain = t0 < 0
+            out.append((dict(kind=kind, leg=leg, t0=t0, t1=t1, t2=t2), P, N, None if plain else U, C if plain or (C < 250).any() else None, J))
+    if key == "F18":            # wheels of the low-poly model
+        d = np.load("assets/models/F18.npz"); F, C = d["f0"][d["p0"] == 1], d["c0"][d["p0"] == 1]
+        g = np.array([leg_of(c, key) for c in d["v0"][F].mean(1)])
+        for q in range(3):
+            P, N, Cc, I = flat(d["v0"], F[g == q], C[g == q]); out.append((dict(kind=1, leg=q, t0=-1, t1=-1, t2=-1), P, N, None, Cc, I))
+    index["models"][key] = {"parts": pack(key, out)}
+
+for key, l in {"F22": 1, "F16": 1, "F15": 1, "F35": 1, "F18": 1, "B52": 1, "B1": 1, "B2": 1, "DESTROYER": 0, "FRIGATE": 0}.items():
+    d = np.load(f"assets/models/{key}.npz"); keep = ~np.isin(d[f"p{l}"], (1, 5))
+    P, N, C, I = flat(d[f"v{l}"], d[f"f{l}"][keep], d[f"c{l}"][keep])
+    index["models"].setdefault(key, {})["far"] = pack(key + "_far", [({}, P, N, None, C, I)])
+
+
+class Thing: pass
+
+
+def batch(name, sb, drop=()):
+    skip = np.zeros(len(sb.faces), bool)
+    for a, b in drop: skip[a:b] = True
+    lists = {"ground": [], "solid": []}
+    for f, ix in enumerate(sb.faces):
+        if skip[f]: continue
+        which = "ground" if sb.layer[f] <= 2 and not sb.lit[f] else "solid"
+        pts = sb.V[ix]
+        if which == "ground": pts = pts + np.array([0, sb.layer[f] * .03, 0])
+        for a in range(1, len(pts) - 1): lists[which].append((pts[[0, a, a + 1]], sb.normal[f], sb.rgb[f]))
+    out = []
+    for w, L in lists.items():
+        if not L: continue
+        P = np.concatenate([q[0] for q in L]); N = np.repeat([q[1] for q in L], 3, 0); C = np.repeat(np.clip([q[2] for q in L], 0, 255), 3, 0)
+        P, N, I = flip(P, N, np.arange(len(P)))
+        # the source draws both windings: turn every triangle to match its normal
+        t = I.reshape(-1, 3); nn = np.cross(P[t[:, 1]] - P[t[:, 0]], P[t[:, 2]] - P[t[:, 0]]); bad = (nn * N[t[:, 0]]).sum(1) < 0; t[bad] = t[bad][:, ::-1]
+        q = np.round(np.c_[P, N, C], 3); _, a, inv = np.unique(q, axis=0, return_index=True, return_inverse=True)
+        out.append((dict(name=w), P[a], N[a], None, C[a].astype(np.uint8), inv.ravel()[t.ravel()]))
+    index["batches"][name] = pack(name, out)
+
+
+import scenery
+from terrain import terrain_height_surface
+g = Thing(); base = np.array([0.0, float(terrain_height_surface(0.0, 0.0)), 0.0])
+from guardian_entities import AirbaseDefense, BaseFacility
+fac = {"runway": (0, .2, 0), "radar": (-520, 14, 360), "command": (420, 10, -290)}
+g.facility = lambda k: BaseFacility(k, k, base + np.array(fac[k], float), 1, 1, 1); g.defense = AirbaseDefense(base); g.base_pos = base
+sb, L, _ = scenery.build_airbase(g); batch("airbase", sb)
+index["base_y"] = float(base[1])
+index["papi"] = [[float(p[0]), float(p[1]), -float(p[2])] for p in g.papi_units]
+
+
+def lights(L):
+    P, C = np.array(L.P), np.array(L.C); return [[round(float(p[0]), 1), round(float(p[1]), 2), round(-float(p[2]), 1), *[int(x) for x in c]] for p, c in zip(P, C)]
+
+
+index["lights"] = {"airbase": lights(L)}
+sb, L = scenery.build_carrier(g)[:2]; first = sb.gpu_skip[0]; batch("deck", sb, [first]); index["lights"]["deck"] = lights(L)
+index["lane"] = dict(angle=scenery.LANE_ANGLE, origin=list(scenery.LANE_ORIGIN), deck=scenery.DECK_Y, cat=[list(p) for p in scenery.CATAPULT1], outline=[list(p) for p in scenery.DECK_OUTLINE])
+
+# terrain: 48 m grid, delta coded, two byte planes; the same periodic 49 km map as on the PC
+f = np.load("assets/gpu/terrain.npz"); d = f["d"].astype(np.uint16).copy()
+d[:, 0] = np.cumsum(d[:, 0], dtype=np.uint16); d = np.cumsum(d, 1, dtype=np.uint16)
+lo, hi = float(f["lo"]), float(f["hi"]); H = lo + d / 65535.0 * (hi - lo)
+print("terrain", lo, hi, "centre", H[1024, 1024], float(terrain_height_surface(0, 0)))
+h = H[::2, ::2]; q = np.round((h - lo) / (hi - lo) * 65535 / 8).astype(np.int32)      # about 5 cm steps
+r = q.copy(); r[:, 1:] -= q[:, :-1]; r[1:, 0] -= q[:-1, 0]; r = np.where(r >= 0, r * 2, -r * 2 - 1).astype("<u2")
+open(OUT + "/terrain.bin", "wb").write(zlib.compress((r & 255).astype("u1").tobytes() + (r >> 8).astype("u1").tobytes(), 9))
+index["terrain"] = dict(n=1024, step=48.0, lo=lo, scale=(hi - lo) * 8 / 65535)
+Image.open("assets/gpu/terrain_mask.png").convert("RGB").resize((512, 512), Image.BOX).save(OUT + "/tex/mask.jpg", quality=88)
+im = Image.open("assets/gpu/detail.png"); w = Image.merge("RGB", im.split()[:3]); w.save(OUT + "/tex/detail.png")
+
+z = zipfile.ZipFile("assets/audio/fx/sounds.zip")
+for n in "ext_idle ext_mil ext_ab int_mil wind_low gun_loop gun_tail missile_launch missile_pass blast_near_0 blast_far_0 blast_kill crash flare_0 enemy_lock warning altitude_warning lock_seeking lock_solid reload gear tyre roll scramble_alarm burner_light".split():
+    rate = "24000" if n in ("ext_idle", "ext_mil", "int_mil", "wind_low", "roll") else "32000"
+    subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-i", "pipe:0", "-ac", "1", "-ar", rate, "-c:a", "libmp3lame", "-b:a", "64k", f"{OUT}/snd/{n}.mp3"], input=z.read(n + ".ogg"), check=True)
+json.dump(index, open(OUT + "/index.json", "w"), separators=(",", ":"))

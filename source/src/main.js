@@ -1,0 +1,124 @@
+import * as THREE from 'three';
+import * as A from './assets.js';
+import { World } from './world.js';
+import { Game, MISSIONS } from './game.js';
+import { Hud } from './hud.js';
+import { Sound } from './audio.js';
+import { JETS, V, clamp } from './sim.js';
+
+const $ = s => document.querySelector(s), body = document.body, params = new URLSearchParams(location.search);
+const phone = matchMedia('(pointer: coarse)').matches;
+const set = { quality: phone ? 'medium' : 'high', expert: false, invert: false, sens: 1, volume: 1, mission: 0, jet: 'F22' };
+try { Object.assign(set, JSON.parse(localStorage.getItem('vd-mobile') || '{}')); } catch {}
+if (params.get('q')) set.quality = params.get('q');
+const save = () => { try { localStorage.setItem('vd-mobile', JSON.stringify(set)); } catch {} };
+const input = { x: 0, y: 0, thr: .75, ab: false, gun: false, get expert() { return set.expert; } };
+const audio = new Sound(), hud = new Hud($('#hud')); audio.volume = set.volume;
+let world, game, mode = 'load', view = 'chase', orbit = { a: 0, e: .12, d: 22, on: false, back: 0 }, camQ = new THREE.Quaternion(), show = null, last = 0, busy = false;
+
+function safe() { const c = getComputedStyle($('#probe')); return { l: parseFloat(c.paddingLeft) || 0, r: parseFloat(c.paddingRight) || 0, t: parseFloat(c.paddingTop) || 0, b: parseFloat(c.paddingBottom) || 0 }; }
+function resize() { world?.resize(); hud.resize(innerWidth, innerHeight, safe()); body.classList.toggle('tall', innerHeight > innerWidth); }
+addEventListener('resize', resize); addEventListener('orientationchange', () => setTimeout(resize, 300));
+const screen_ = s => { mode = s; body.dataset.mode = s; };
+const panel = id => { document.querySelectorAll('.panel').forEach(p => p.hidden = p.id !== id); body.classList.toggle('modal', !!id); };
+
+// ---------------------------------------------------------------- touch
+const stick = $('#stick'), knob = $('#knob'); let sid = null, so = null;
+const R = 56, shape = v => { const m = Math.abs(v); return m < .06 ? 0 : Math.sign(v) * ((m - .06) / .94) ** 1.35; };
+$('#padL').addEventListener('pointerdown', e => { if (sid !== null) return; sid = e.pointerId; so = [e.clientX, e.clientY]; stick.style.transform = `translate(${so[0]}px,${so[1]}px)`; stick.classList.add('on'); try { e.currentTarget.setPointerCapture(sid); } catch {} e.preventDefault(); });
+const mv = e => { if (e.pointerId !== sid) return; let x = (e.clientX - so[0]) / R, y = (e.clientY - so[1]) / R; const l = Math.hypot(x, y); if (l > 1) { x /= l; y /= l; } knob.style.transform = `translate(${x * R}px,${y * R}px)`; input.x = clamp(shape(x) * set.sens, -1, 1); input.y = clamp(shape(y) * set.sens, -1, 1) * (set.invert ? -1 : 1); };
+const up = e => { if (e.pointerId !== sid) return; sid = null; input.x = input.y = 0; knob.style.transform = ''; stick.classList.remove('on'); };
+$('#padL').addEventListener('pointermove', mv); for (const k of ['pointerup', 'pointercancel', 'lostpointercapture']) $('#padL').addEventListener(k, up);
+
+const cams = new Map(); let pinch = 0; const look = $('#padR');
+look.addEventListener('pointerdown', e => { cams.set(e.pointerId, [e.clientX, e.clientY]); try { look.setPointerCapture(e.pointerId); } catch {} pinch = 0; });
+look.addEventListener('pointermove', e => { const p = cams.get(e.pointerId); if (!p) return; const dx = e.clientX - p[0], dy = e.clientY - p[1]; cams.set(e.pointerId, [e.clientX, e.clientY]); if (cams.size > 1) { const q = [...cams.values()], d = Math.hypot(q[0][0] - q[1][0], q[0][1] - q[1][1]); if (pinch) orbit.d = clamp(orbit.d * pinch / d, 12, 90); pinch = d; return; } orbit.a -= dx * .008; orbit.e = clamp(orbit.e + dy * .006, -1.2, 1.35); orbit.on = true; orbit.back = 1.6; });
+for (const k of ['pointerup', 'pointercancel']) look.addEventListener(k, e => { cams.delete(e.pointerId); pinch = 0; });
+
+const thr = $('#thr'); let tid = null; const tset = e => { const b = thr.getBoundingClientRect(); input.thr = clamp(1 - (e.clientY - b.top - 14) / (b.height - 28), 0, 1); };
+thr.addEventListener('pointerdown', e => { tid = e.pointerId; try { thr.setPointerCapture(tid); } catch {} tset(e); }); thr.addEventListener('pointermove', e => { if (e.pointerId === tid) tset(e); }); for (const k of ['pointerup', 'pointercancel']) thr.addEventListener(k, () => tid = null);
+const press = (id, down, upf) => { const b = $(id); b.addEventListener('pointerdown', e => { e.preventDefault(); b.classList.add('down'); try { b.setPointerCapture(e.pointerId); } catch {} down(); navigator.vibrate?.(8); }); for (const k of ['pointerup', 'pointercancel', 'lostpointercapture']) b.addEventListener(k, () => { b.classList.remove('down'); upf?.(); }); };
+press('#gun', () => input.gun = true, () => input.gun = false); press('#srm', () => game.shoot('SRM')); press('#lrm', () => game.shoot('LRM')); press('#asm', () => game.shoot('ASM')); press('#cm', () => game.counter());
+press('#ab', () => { input.ab = !input.ab; if (input.ab) input.thr = 1; }); press('#next', () => game.cycle()); press('#view', () => { view = { chase: 'pit', pit: 'orbit', orbit: 'chase' }[view]; orbit.a = 0; orbit.e = view === 'orbit' ? .25 : .12; orbit.on = false; game.say({ chase: '追尾視角', pit: '座艙視角', orbit: '環繞視角，拖曳畫面轉動' }[view]); });
+press('#rtb', () => { const t = game.trip; if (game.dead) return; if (t.computer && t.phase !== 'TRANSIT' && t.phase !== 'FINAL') return game.say('地勤作業中，可按「快轉」'); if (t.phase === 'READY') return game.say('已在地面'); $('#rtbNo').textContent = t.phase ? '取消返航' : '繼續作戰'; panel('rtbP'); }); press('#skip', () => game.trip.skip()); press('#pause', () => pause(true));
+$('#rtbA').onclick = () => { panel(); game.trip.start(true); }; $('#rtbM').onclick = () => { panel(); if (game.trip.computer) game.trip.release('由你操控'); game.trip.start(false); }; $('#rtbNo').onclick = () => { panel(); if (game.trip.phase) game.trip.cancel(); };
+const pause = on => { if (mode !== 'play' || game.over?.done) return; if (on && !$('#upP').hidden) return; panel(on ? 'pauseP' : null); audio.quiet(on); if (!on) last = performance.now(); };
+$('#resume').onclick = () => pause(false); $('#restart').onclick = () => { audio.quiet(false); start(); }; $('#quit').onclick = $('#endMenu').onclick = () => { audio.quiet(false); menu(); }; $('#again').onclick = () => start();
+document.addEventListener('visibilitychange', () => { if (document.hidden) { if (mode === 'play') pause(true); else audio.quiet(true); } else if (mode !== 'play') audio.quiet(false); });
+for (const k of ['pointerup', 'touchend', 'keydown']) addEventListener(k, () => audio.unlock(), { passive: true });
+for (const k of ['contextmenu', 'gesturestart', 'dblclick', 'selectstart']) addEventListener(k, e => e.preventDefault()); addEventListener('touchmove', e => { if (!e.target.closest('.scroll')) e.preventDefault(); }, { passive: false });
+
+// ---------------------------------------------------------------- keyboard, for trying it on a computer
+const keys = new Set(); addEventListener('keydown', e => { if (mode !== 'play' || e.repeat) return; keys.add(e.code); const f = { Digit1: () => game.shoot('LRM'), Digit2: () => game.shoot('SRM'), Digit3: () => game.shoot('ASM'), KeyF: () => game.counter(), KeyX: () => { input.ab = !input.ab; if (input.ab) input.thr = 1; }, Tab: () => game.cycle(), KeyT: () => game.cycle(), KeyV: () => $('#view').dispatchEvent(new PointerEvent('pointerdown')), KeyR: () => $('#rtb').dispatchEvent(new PointerEvent('pointerdown')), Enter: () => game.trip.skip(), Escape: () => pause($('#pauseP').hidden) }[e.code]; if (f) { f(); e.preventDefault(); } });
+addEventListener('keyup', e => keys.delete(e.code)); addEventListener('blur', () => { keys.clear(); input.gun = false; });
+function keyFly(dt) { const k = c => keys.has(c); const any = ['KeyW', 'KeyS', 'KeyA', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].some(k); if (any || input.kb) { const x = (k('KeyD') || k('ArrowRight') ? 1 : 0) - (k('KeyA') || k('ArrowLeft') ? 1 : 0), y = (k('KeyS') || k('ArrowDown') ? 1 : 0) - (k('KeyW') || k('ArrowUp') ? 1 : 0); input.x += (x - input.x) * Math.min(1, 8 * dt); input.y += (y - input.y) * Math.min(1, 8 * dt); input.kb = any; if (!any) input.x = input.y = 0; } if (k('ShiftLeft')) input.thr = Math.min(1, input.thr + dt * .6); if (k('ControlLeft')) input.thr = Math.max(0, input.thr - dt * .6); if (k('Space') !== !!input.sp) { input.sp = k('Space'); input.gun = input.sp; } }
+
+// ---------------------------------------------------------------- menu
+function fill() {
+  $('#missions').innerHTML = MISSIONS.map((m, i) => `<button data-i="${i}" aria-pressed="${i === set.mission}"><b>${m.name}</b><span>${m.text}</span></button>`).join(''); const J = MISSIONS[set.mission].jets; if (!J.includes(set.jet)) set.jet = J[0];
+  $('#jets').innerHTML = J.map(k => `<button data-k="${k}" aria-pressed="${k === set.jet}">${JETS[k].name}</button>`).join(''); const c = JETS[set.jet]; $('#spec').textContent = `${c.role}｜AIM-9X ${c.srm} 枚｜AIM-120 ${c.lrm} 枚${c.asm ? `｜AGM-84 ${c.asm} 枚` : set.jet === 'F35' ? '｜沒有反艦飛彈，打船要用機砲' : ''}`;
+}
+$('#missions').onclick = e => { const b = e.target.closest('button'); if (b) { set.mission = +b.dataset.i; fill(); save(); showJet(); } }; $('#jets').onclick = e => { const b = e.target.closest('button'); if (b) { set.jet = b.dataset.k; fill(); save(); showJet(); } };
+let showN = 0; async function showJet() { const n = ++showN, k = set.jet, c = await world.aircraft(k); if (n !== showN || mode !== 'menu') return c.dispose(); show?.dispose(); show = c; show.setStores({ SRM: 9, LRM: 9, ASM: 9 }); }
+function menu() { game.clear(); game.over = null; audio.silence(); panel(); screen_('menu'); fill(); showJet(); }
+const tryFull = () => { const d = document.documentElement; if (phone && !document.fullscreenElement && d.requestFullscreen) d.requestFullscreen({ navigationUI: 'hide' }).then(() => screen.orientation?.lock?.('landscape').catch(() => {})).catch(() => {}); };
+$('#go').onclick = () => { audio.unlock(); tryFull(); start(); };
+async function start() {
+  if (busy) return; busy = true; panel(); showN++; screen_('load'); $('#bar').style.width = '4%'; $('#loadT').textContent = '載入場景';
+  try { await game.load(set.mission, set.jet, f => $('#bar').style.width = f * 100 + '%'); show?.dispose(); show = null; await game.begin(set.mission, set.jet); view = 'chase'; camQ.copy(game.player.q); orbit = { a: 0, e: .12, d: 22, on: false, back: 0 }; body.classList.toggle('noasm', !JETS[set.jet].asm); last = performance.now(); screen_('play'); world.scale = 1; world.slow = 1 / 60; world.hold = 5; }
+  catch (e) { console.error(e); $('#loadT').textContent = '載入失敗，請確認網路後重新整理頁面'; } busy = false;
+}
+$('#helpB').onclick = () => panel('helpP'); $('#setB').onclick = $('#setB2').onclick = () => { opts(); panel('setP'); }; $('#credB').onclick = () => panel('credP'); document.querySelectorAll('.close').forEach(b => b.onclick = () => panel(mode === 'play' ? 'pauseP' : null));
+function opts() { for (const g of document.querySelectorAll('[data-set]')) { const k = g.dataset.set; for (const b of g.children) { b.setAttribute('aria-pressed', String(set[k]) === b.dataset.v); b.onclick = () => { let v = b.dataset.v; v = v === 'true' ? true : v === 'false' ? false : isNaN(v) ? v : +v; const ch = set[k] !== v; set[k] = v; save(); if (k === 'volume') { audio.volume = v; if (audio.out) audio.out.gain.value = v; } opts(); if (k === 'quality' && ch) $('#setNote').textContent = '畫質會在重新整理頁面後套用。'; }; } } }
+
+// ---------------------------------------------------------------- camera
+const c1 = V(), c2 = V(), q1 = new THREE.Quaternion(), e1 = new THREE.Euler();
+const PIT = { F22: [0, .95, 4.2], F16: [0, .85, 3.35], F15: [0, 1.0, 4.9], F35: [0, .75, 4.1], F18: [0, .6, 4.9] };
+const FILM = { TRANSIT: [.5, .22, 30], FINAL: [2.5, .1, 26], ROLL: [2.2, .14, 30], IN: [-.8, .3, 26], REARM: [.9, .28, 17], OUT: [.7, .25, 24], LINE: [2.7, .12, 20], TAKEOFF: [2.35, .08, 27] };
+function camera(dt) {
+  const j = game.player, C = world.cam, trip = game.trip; if (game.cut > 0) camQ.copy(j.q); let fov = 62, film = trip.computer && !orbit.on && view !== 'pit'; game.view = view;
+  if (orbit.back > 0 && !cams.size) { orbit.back -= dt; if (orbit.back <= 0 && view !== 'orbit') { orbit.on = false; } } if (trip.computer && view === 'orbit') film = !orbit.on;
+  if (game.dead) { C.position.y += dt * 4; C.lookAt(j.pos); return; }
+  if (view === 'pit' && !trip.ground | (view === 'pit' && trip.phase === 'READY')) {
+    const p = PIT[j.key]; C.position.copy(c1.set(p[0], p[1], -p[2]).applyQuaternion(j.q).add(j.pos)); e1.set(orbit.on ? -orbit.e + .12 : 0, orbit.on ? orbit.a : 0, 0, 'YXZ'); C.quaternion.copy(j.q).multiply(q1.setFromEuler(e1)); if (!orbit.on) { orbit.a = 0; orbit.e = .12; } fov = 70; world.cam.near = .15;
+  } else {
+    world.cam.near = 1;
+    if (film || view === 'orbit' || orbit.on || (view === 'pit')) {
+      let a = orbit.a, e = orbit.e, d = orbit.d; const h = Math.atan2(-j.f.x, -j.f.z); if (film) { const f = FILM[trip.phase] || [.5, .2, 26]; a = f[0] + trip.t * .045; e = f[1]; d = f[2]; }
+      if (view === 'orbit' && !orbit.on && !film) { orbit.a += dt * .12; }
+      c1.set(Math.sin(h + a) * Math.cos(e), Math.sin(e), Math.cos(h + a) * Math.cos(e)).multiplyScalar(d).add(j.pos); C.position.copy(c1); C.up.set(0, 1, 0); C.lookAt(j.pos); camQ.copy(j.q);
+    } else {
+      camQ.slerp(j.q, 1 - Math.exp(-5.5 * dt)); const back = 20 + j.burn * 3 + Math.min(5, j.speed * .004); c1.set(0, 5.2, back).applyQuaternion(camQ).add(j.pos); C.position.copy(c1); C.quaternion.copy(camQ).multiply(q1.setFromAxisAngle(c2.set(1, 0, 0), -.075)); orbit.a = 0; orbit.e = .12; fov = 62 + j.burn * 5;
+    }
+    const floor = Math.max(world.height(C.position.x, C.position.z) + 1.6, trip.phase && Math.hypot(C.position.x, C.position.z) < (game.site.ship ? 130 : 1500) ? game.site.y + 1.5 : -99); if (C.position.y < floor) { C.position.y = floor; if (film || orbit.on || view === 'orbit') C.lookAt(j.pos); }
+  }
+  if (game.shake > 0 || game.firing) { const s = game.shake * .5 + (game.firing ? .035 : 0); C.position.x += (Math.random() - .5) * s; C.position.y += (Math.random() - .5) * s; }
+  if (Math.abs(C.fov - fov) > .05 || C.near !== C.userData.n) { C.fov += (fov - C.fov) * Math.min(1, 5 * dt); C.userData.n = C.near; C.updateProjectionMatrix(); }
+}
+
+// ---------------------------------------------------------------- frame
+const els = { srm: $('#srm i'), lrm: $('#lrm i'), asm: $('#asm i'), gun: $('#gun i'), cm: $('#cm i'), fill: $('#thr div'), pct: $('#thr span') }, put = (e, v) => { if (e.textContent !== v) e.textContent = v; };
+function buttons() {
+  const j = game.player, t = game.trip, n = j.n; put(els.srm, '' + n.srm); put(els.lrm, '' + n.lrm); put(els.asm, '' + n.asm); put(els.gun, '' + n.gun); put(els.cm, `${n.flare}/${n.chaff}`); els.fill.style.height = input.thr * 100 + '%'; put(els.pct, Math.round(input.thr * 100) + '%');
+  const T = game.target, d = T ? T.pos.distanceTo(j.pos) : 1e9, cl = (id, k, v) => $(id).classList.toggle(k, v); cl('#srm', 'ready', game.locked && d < 5000 && n.srm > 0 && !T?.isShip); cl('#lrm', 'ready', game.locked && d < 15000 && n.lrm > 0 && !T?.isShip); cl('#ab', 'lit', j.ab || (input.ab && t.phase === 'READY')); cl('#ab', 'out', j.lock > 0); cl('#cm', 'warn', !!game.incoming?.length && !game.playerSafe); cl('#rtb', 'warn', !!game.low && !t.phase); cl('#srm', 'none', !n.srm); cl('#lrm', 'none', !n.lrm); cl('#asm', 'none', !n.asm); if (j.lock > 0) input.ab = false;
+  body.classList.toggle('film', !!t.computer); $('#skip').hidden = !['TRANSIT', 'IN', 'REARM', 'OUT'].includes(t.phase);
+}
+export function step(dt) {
+  if (mode === 'play' && !body.classList.contains('modal') && !body.classList.contains('tall')) { keyFly(dt); const n = dt > 1 / 45 ? 2 : 1; for (let i = 0; i < n; i++) { world.sk = 0; game.update(dt / n); } sounds(); buttons(); }
+  if (mode === 'play') camera(dt);
+}
+function sounds() { const j = game.player, t = game.trip; if (!audio.c) return; audio.listener = world.cam; if (!game.dead) audio.engine(t.computer ? { TRANSIT: .6, FINAL: .3, ROLL: .1, IN: .15, REARM: .03, OUT: .15, LINE: .9, TAKEOFF: 1 }[t.phase] : j.thr, j.burn, j.speed * j.scale, view === 'pit'); audio.alarms(!!game.incoming?.length && !game.playerSafe, game.beingLocked, (t.phase === 'ROLL' || t.phase === 'READY' || t.phase === 'TAKEOFF') && j.pos.y < game.site.y + 3.2 ? Math.min(.5, t.v / 90) : 0); if (game.pull && game.time - (audio.pt || -9) > 1.6) { audio.pt = game.time; audio.play('altitude_warning', .7); } }
+export function render(dt) {
+  if (mode === 'menu' && show) { const a = performance.now() / 6000, C = world.cam; const p = V(0, 3000, 0); C.near = 1; C.fov = 40; C.updateProjectionMatrix(); C.position.set(Math.sin(a) * 26, 3006, Math.cos(a) * 26); C.lookAt(p); const w = innerWidth; C.setViewOffset(w, innerHeight, -w * .2, 0, w, innerHeight); show.update(p, q1.identity(), {}); world.shadowAt(p, true); world.sk = 0; world.render(dt); C.clearViewOffset(); hud.clear(); return; }
+  if (mode === 'play') { const j = game.player; world.shadowAt(j.pos, true); world.render(body.classList.contains('modal') ? 0 : dt); hud.draw(game, world.cam); world.sk = 0; }
+}
+function loop(now) { requestAnimationFrame(loop); if (document.hidden) return; const dt = Math.min(.05, (now - last) / 1000 || .016); if (mode === 'play' && now - last < 200) world.adapt((now - last) / 1000); last = now; step(dt); render(dt); }
+
+(async () => {
+  try {
+    if (!window.DecompressionStream || !document.createElement('canvas').getContext('webgl2')) throw new Error('old');
+    screen_('load'); await A.loadIndex(); world = new World($('#scene'), set.quality); game = new Game(world, audio, input); resize(); game.onUpgrade = u => { $('#ups').innerHTML = u.map((x, i) => `<button data-i="${i}"><b>${x[0]}</b><span>${x[1]}</span></button>`).join(''); $('#upP').hidden = false; }; $('#ups').onclick = e => { const b = e.target.closest('button'); if (b) { game.choose(+b.dataset.i); $('#upP').hidden = true; } };
+    game.onEnd = o => { $('#endT').textContent = o.win ? '任務成功' : '任務失敗'; $('#endS').textContent = `${o.why}｜擊落 ${game.kills}｜得分 ${game.score.toLocaleString()}`; $('#upP').hidden = true; panel('endP'); audio.silence(); };
+    window.VD = { game, world, input, step, render, audio, get mode() { return mode; }, setView: v => view = v, set, start, orbit: () => orbit }; menu(); if (!params.has('still')) requestAnimationFrame(t => { last = t; loop(t); });
+  } catch (e) { console.error(e); screen_('load'); $('#loadT').textContent = e.message === 'old' ? '這個瀏覽器太舊，請更新系統（iPhone 需要 iOS 16.4 以上）' : '載入失敗，請確認網路後重新整理頁面'; }
+})();
