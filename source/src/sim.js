@@ -152,7 +152,10 @@ export class Pilot {
       this.lockT += dt; this.locking = true;
       if (this.lockT > (ir ? 2 : 3.6) && G.shotGap <= 0 && this.wait <= 0) { const k = ir && j.n.srm > 0 ? 'srm' : rad && d > 2500 && j.n.lrm > 0 ? 'lrm' : null; if (k) { j.n[k]--; this.wait = rnd(9, 15); this.lockT = 0; G.shotGap = G.gap; G.fire(j, k.toUpperCase(), P, false); } }
     } else this.lockT = Math.max(0, this.lockT - dt * 2);
-    if (seen && d < 1100 && front > .985 && this.state === 'ATTACK') { this.burst -= dt; if (this.burst <= 0) { this.burst = .09; G.bullet(j, j.f.clone().lerp(dir, .7).add(t1.set(rnd(-.012, .012), rnd(-.012, .012), rnd(-.012, .012))).normalize(), false); } }
+    if (seen && d < 1100 && front > .95 && this.state === 'ATTACK') {      // one-second bursts at the lead point
+      this.trig = (this.trig ?? 0) + dt; this.burst -= dt; if (this.trig > 3.4) this.trig = 0;
+      if (this.trig < 1 && this.burst <= 0) { this.burst = .09; const e = .015, a = V().copy(P.pos).addScaledVector(P.vd, P.speed * P.scale * d / 1450).sub(j.pos).normalize(); if (a.dot(j.f) > .97) G.bullet(j, a.add(t1.set(rnd(-e, e), rnd(-e, e), rnd(-e, e))).normalize(), false); }
+    }
   }
 }
 
