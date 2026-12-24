@@ -1,0 +1,5 @@
+// weapon bay doors while a missile leaves
+module.exports = async ({ p, shot, begin }) => { for (const [k, w] of [['F22', 'LRM'], ['F22', 'SRM'], ['F35', 'LRM']]) { await begin(0, k);
+  await p.evaluate(() => { const g = VD.game, j = g.player; g.trip.phase = null; g.waves = () => {}; j.pos.set(0, 1500, 0); j.q.identity(); j.axes(); j.gear = 0; j.speed = 400; const e = g.jets[0] || g.bombers[0]; if (e) { e.pos.set(0, 1500, -5000); g.target = e; } });
+  await p.evaluate(w => { const g = VD.game; g.manual = true; g.lockT = 9; g.locked = true; document.querySelectorAll('body > *:not(#scene)').forEach(e => e.style.visibility = 'hidden'); g.shoot(w); }, w);
+  for (const n of [1, 2, 3, 4]) { await p.evaluate(() => { for (let i = 0; i < 14; i++) VD.step(1 / 60); const g = VD.game, j = g.player, C = VD.world.cam, V = j.pos.constructor; C.position.copy(new V(7, -6, -5).applyQuaternion(j.q).add(j.pos)); C.up.set(0, 1, 0); C.lookAt(j.pos); C.fov = 50; C.updateProjectionMatrix(); g.draw(.001); }); await shot(`${k}${w}${n}`); } } };

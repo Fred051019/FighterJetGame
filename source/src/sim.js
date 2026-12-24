@@ -31,7 +31,7 @@ export class Body {
 export class Jet extends Body {
   constructor(key) {
     super(key); const c = this.c = JETS[key]; this.sig = c.sig; this.thr = .75; this.ab = false; this.fuel = c.ab; this.lock = 0; this.pr = this.rr = this.yr = 0; this.gf = 1; this.aoa = 0; this.black = 0; this.stam = 1; this.engine = 1;
-    this.max = { srm: c.srm, lrm: c.lrm, asm: c.asm, gun: 500, flare: 20, chaff: 16 }; this.n = { ...this.max }; this.cd = {}; this.gear = 0; this.burn = 0;
+    this.max = { srm: c.srm, lrm: c.lrm, asm: c.asm, gun: 500, flare: 20, chaff: 16 }; this.n = { ...this.max }; this.cd = {}; this.gear = 0; this.burn = 0; this.tv = this.tr = 0;
   }
   cooldown(dt) { for (const k in this.cd) this.cd[k] = Math.max(0, this.cd[k] - dt); }
   ready(k) { return !(this.cd[k] > 0); }
@@ -41,8 +41,9 @@ export class Jet extends Body {
     const c = this.c, k = Math.max(100, this.speed), mps = Math.max(55, k * .5144), auth0 = Math.max(.18, (.38 + .62 * this.stam) * (1 - .78 * this.black));
     let a = (.68 + .34 * Math.exp(-(((k - c.corner) / Math.max(120, c.corner * .42)) ** 2))) * clamp((1420 - k) / 460, .58, 1) * clamp(k / Math.max(180, c.corner * .62), .42, 1);
     if (this.ab) a *= 1.2; if (c.tvc) a = Math.max(a, .8);
-    const cap = Math.max(.035, (c.g - 1) * 9.81 / mps) * Math.max(.78, a) * (this.ab ? 1.12 : 1) * (c.tvc && k < 600 ? 1.35 : 1), down = .5 * cap;
+    const cap = Math.max(.035, (c.g - 1) * 9.81 / mps) * Math.max(.78, a) * (this.ab ? 1.12 : 1) * (c.tvc && k < 600 ? 1.35 + (this.pilot ? 0 : .6 * clamp((600 - k) / 250, 0, 1) * Math.max(this.thr, this.burn)) : 1), down = .5 * cap;
     const p = clamp(pitch * .7 * c.pitch * a * auth0 * c.man * 1.7, -down, cap), r = roll * 1.72 * c.roll * Math.max(.46, 1 / (1 + k / 1350)) * auth0 * c.man * a * (this.ab ? 1.15 : 1) * (this.aoa > 15 ? .7 : 1), y = yaw * .32 * a * auth0 / (1 + k / 850);
+    if (c.tvc) { const f = clamp(1.25 - k / 1100, .3, 1) * .35, e = Math.min(1, 9 * dt); this.tv += (clamp(pitch, -1, 1) * f - this.tv) * e; this.tr += (clamp(roll, -1, 1) * f * .35 - this.tr) * e; }      // nozzles: 20 degrees up or down
     this.pr += (p - this.pr) * Math.min(1, 6 * dt); this.rr += (r - this.rr) * Math.min(1, 7 * dt); this.yr += (y - this.yr) * Math.min(1, 4 * dt);
     const w = t1.set(this.pr * dt, -this.yr * dt, -this.rr * dt), l = w.length();
     if (l > 1e-7) { q1.setFromAxisAngle(w.divideScalar(l), l); this.q.multiply(q1).normalize(); this.axes(); }

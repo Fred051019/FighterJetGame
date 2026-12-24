@@ -16,7 +16,7 @@ export class Hud {
       const f = this.spot(V().copy(j.pos).addScaledVector(j.f, 4000), cam), v = this.spot(V().copy(j.pos).addScaledVector(j.vd, 4000), cam);
       if (!v.back) { c.beginPath(); c.arc(v.x, v.y, 6, 0, 7); c.stroke(); this.line(v.x - 14, v.y, v.x - 6, v.y); this.line(v.x + 6, v.y, v.x + 14, v.y); this.line(v.x, v.y - 6, v.x, v.y - 11); }
       if (!f.back) { c.strokeStyle = DIM; this.line(f.x - 7, f.y, f.x + 7, f.y); this.line(f.x, f.y - 7, f.x, f.y + 7); }
-      const lv = V(j.f.x, 0, j.f.z).normalize(), rt = V(-lv.z, 0, lv.x); c.strokeStyle = DIM; c.save(); c.beginPath(); c.rect(cx - 130, h * .16, 260, h * .62); c.clip();
+      const lv = V(j.f.x, 0, j.f.z).normalize(), rt = V(-lv.z, 0, lv.x); c.strokeStyle = DIM; c.save(); c.beginPath(); c.rect(cx - 130, h * .16, 260, h * (g.inside ? .42 : .62)); c.clip();
       for (const a of [-60, -40, -20, 0, 20, 40, 60]) { const e = a / 57.3, m = V().copy(j.pos).addScaledVector(lv, 4000 * Math.cos(e)); m.y += 4000 * Math.sin(e); const k = a ? 420 : 900, l = this.spot(V().copy(m).addScaledVector(rt, -k), cam), r = this.spot(V().copy(m).addScaledVector(rt, k), cam); if (l.back || r.back) continue; const gx = (r.x - l.x) * .3, gy = (r.y - l.y) * .3; c.setLineDash(a < 0 ? [5, 4] : []); this.line(l.x, l.y, l.x + gx, l.y + gy); this.line(r.x, r.y, r.x - gx, r.y - gy); if (a) this.text(Math.abs(a), l.x - 10, l.y, 10, DIM); } c.setLineDash([]); c.restore(); c.strokeStyle = G;
     }
     // speed and height beside the centre

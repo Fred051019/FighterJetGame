@@ -1,0 +1,4 @@
+module.exports = async ({ p, shot, begin }) => { await begin(+(process.env.M || 0), process.env.K || 'F22'); await p.evaluate(() => { const g = VD.game, j = g.player; g.trip.phase = null; g.waves = () => {}; g.jets.length = g.bombers.length = 0; j.pos.set(0, 1500, 0); j.q.identity(); j.axes(); document.querySelectorAll('body > *:not(#scene)').forEach(e => e.style.visibility = 'hidden'); });
+  const [cx, cy, cz, tx, ty, tz] = (process.env.CAM || '5,-4,0,1.4,-1.5,2.5').split(',').map(Number);
+  for (const v of (process.env.G || '1,0').split(',')) { await p.evaluate(([v, c, t]) => { const g = VD.game, j = g.player, C = VD.world.cam, V = j.pos.constructor; j.gear = +v; j.thr = 0; C.position.copy(j.pos).add(new V(...c)); C.up.set(0, 1, 0); C.lookAt(j.pos.clone().add(new V(...t))); C.fov = 45; C.near = .3; C.updateProjectionMatrix(); g.draw(.016); }, [v, [cx, cy, cz], [tx, ty, tz]]); await shot(`g${process.env.N || ''}_${(9 - v * 9).toFixed(1)}`); }
+};

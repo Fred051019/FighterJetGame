@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 
 const ROOT = new URL('assets/', document.baseURI).href;
+const VER = '?v=2';        // raise with every release (also in index.html) so browsers never mix old and new files
 export let index = null;
 const texLoader = new THREE.TextureLoader();
 const cache = new Map();
@@ -9,7 +10,7 @@ const cache = new Map();
 export async function loadIndex() { index = await (await get('index.json')).json(); return index; }
 async function get(name) {
   for (let i = 0; ; i++) {
-    try { const r = await fetch(ROOT + name); if (r.ok) return r; throw new Error(name + ' ' + r.status); }
+    try { const r = await fetch(ROOT + name + VER); if (r.ok) return r; throw new Error(name + ' ' + r.status); }
     catch (e) { if (i >= 2) throw e; await new Promise(r => setTimeout(r, 600 * (i + 1))); }
   }
 }
@@ -20,7 +21,7 @@ export async function inflate(name) {
 
 export function texture(name, srgb = true) {
   const key = name + srgb;
-  if (!cache.has(key)) cache.set(key, texLoader.loadAsync(ROOT + 'tex/' + name).then(t => {
+  if (!cache.has(key)) cache.set(key, texLoader.loadAsync(ROOT + 'tex/' + name + VER).then(t => {
     t.flipY = false; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 4;
     if (srgb) t.colorSpace = THREE.SRGBColorSpace;
     return t;
@@ -63,6 +64,18 @@ export async function model(key) {
     return out;
   })());
   return cache.get('m' + key);
+}
+// Models built in code on the PC: ground crew, vehicles, missiles, open bays and the cockpits
+const kitMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .62, metalness: .05, side: THREE.DoubleSide });
+export const kit = {};
+export async function loadKit() {
+  if (!cache.has('kit')) cache.set('kit', inflate('kit.bin').then(b => { for (const p of index.kit) (kit[p.name] ??= []).push(geometry(b, p)); }));
+  return cache.get('kit');
+}
+export function kitMesh(name) { const m = new THREE.Mesh(kit[name][0], kitMat); m.castShadow = true; return m; }
+export async function pit(key) {
+  if (!cache.has('p' + key)) cache.set('p' + key, Promise.all([inflate('pit_' + key + '.bin'), texture('panel.jpg')]).then(([b, print]) => ({ print, parts: index.pit[key].map(p => ({ part: p.part, geo: geometry(b, p) })) })));
+  return cache.get('p' + key);
 }
 const farMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .55, metalness: .05 });
 export async function farModel(key) {

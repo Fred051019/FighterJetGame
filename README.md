@@ -8,13 +8,14 @@
 - 空軍基地防衛：F-22、F-16、F-15E
 - 航母打擊：F-35C、F/A-18E
 
-彈藥只能回基地或航母補充，可由電腦降落或自己降落。
+彈藥只能回基地或航母補充，可由電腦降落或自己降落。F-22、F-35 發射飛彈時會打開彈艙；F-22 有向量噴嘴。
 
 ## 資料夾
 
 - 根目錄：發布用的網頁（`index.html`、`game.js`、`style.css`、`assets/`）
 - `source/src`：遊戲程式
 - `source/tools/bake.py`：從電腦版轉出手機用的模型、地形和音效
+- `source/tools/gear.py`：把起落架、艙蓋拆開並算出鉸鏈（需要 scipy）
 - `source/build.sh`：把 `source/src` 打包成 `game.js`（需要 three.js r188 放在 `source/vendor`，並在 `source/tools` 執行 `npm i esbuild`）
 
 ## 授權

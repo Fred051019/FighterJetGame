@@ -4,6 +4,8 @@ import * as A from './assets.js';
 import { V, clamp, rnd, pick, Body, Jet, Missile, Pilot, Bomber } from './sim.js';
 import { missileMesh, STATIONS } from './world.js';
 import { Trip, site } from './trip.js';
+import { Crew } from './crew.js';
+import { Pit } from './pit.js';
 
 export const MISSIONS = [
   { id: 'dogfight', name: '空戰', text: '擊落三波敵機', jets: ['F22', 'F16', 'F15'] },
@@ -23,7 +25,7 @@ export class Game {
 
   async load(mi, key, step = () => {}) {
     const W = this.world, need = [...new Set([key, ...(mi === 0 ? ['F22', 'F16', 'F15'] : ['F22', 'F16', 'F15', 'B52', 'B1', 'B2']), ...(mi === 2 ? ['DESTROYER', 'FRIGATE'] : [])])]; let n = 0; const all = need.length + 3, tick = p => p.then(r => (step(++n / all), r));
-    await Promise.all([tick(W.loadTerrain()), tick(mi === 2 ? A.model('CARRIER') : A.batch('airbase').then(b => this._air ??= b)), tick(mi === 2 ? A.batch('deck').then(b => this._deck ??= b) : Promise.resolve()), ...need.map(k => tick(Promise.all([A.farModel(k), k === key || k[0] === 'B' ? A.model(k).catch(() => null) : null])))]);
+    await Promise.all([tick(W.loadTerrain()), tick(mi === 2 ? A.model('CARRIER') : A.batch('airbase').then(b => this._air ??= b)), tick(mi === 2 ? A.batch('deck').then(b => this._deck ??= b) : Promise.resolve()), A.loadKit(), A.pit(key), ...need.map(k => tick(Promise.all([A.farModel(k), k === key || k[0] === 'B' ? A.model(k).catch(() => null) : null])))]);
     W.clouds(); W.particles();
   }
   async begin(mi, key) {
@@ -36,11 +38,11 @@ export class Game {
     this.sam = { range: 8200, rate: 1, cd: [2, 3], at: [V(-750, this.base.y + 14, -520), V(780, this.base.y + 14, 460)] };
     this.jets = []; this.bombers = []; this.ships = []; this.bombs = []; this.missiles = []; this.bullets = []; this.decoys = []; this.bonus = { lrm: 0, srm: 0, hp: 0, flare: 0, chaff: 0 };
     this.over = null; this.wrecks = []; this.sinking = []; this.low = ''; this.gearWant = undefined; this.score = 0; this.kills = 0; this.wave = 0; this.lives = 3; this.time = 0; this.shotGap = 8; this.gap = 8; this.rest = 0; this.target = null; this.lockT = 0; this.locked = false; this.msg = null; this.cut = 0; this.shake = 0; this.flash = 0; this.hitMark = 0; this.dead = 0; this.upgrade = null; this.ciws = 0; this.lowTold = '';
-    this.craft?.dispose(); this.craft = await W.aircraft(key); this.crafts = new Map(); this.marks = new Map(); this.newJet(true); this.nextWave(); this.state = 'play';
+    this.craft?.dispose(); this.craft = await W.aircraft(key, true, true); this.crew = new Crew(W); this.pit = new Pit(W, key, await A.pit(key)); this.pit.st = { ...STATIONS[key], ...A.index.racks[key] }; this.crafts = new Map(); this.marks = new Map(); this.newJet(true); this.nextWave(); this.state = 'play';
     this.say(mi === 0 ? '第 1 波：攔截敵機' : ship ? '油門推到底，彈射起飛' : '油門推到底，加速後把搖桿往後拉起飛');
   }
   add(o) { this.world.scene.add(o); this.stage.push(o); }
-  clear() { for (const o of this.stage) this.world.scene.remove(o); this.stage = []; for (const c of this.crafts?.values() || []) c.dispose(); for (const m of this.marks?.values() || []) this.world.scene.remove(m); for (const l of this.trip.load) this.world.scene.remove(l.m); this.trip = new Trip(this); this.craft?.dispose(); this.craft = null; this.crafts = new Map(); this.marks = new Map(); this.world.uni.uWake?.value.forEach(w => w.w = 0); }
+  clear() { for (const o of this.stage) this.world.scene.remove(o); this.stage = []; for (const c of this.crafts?.values() || []) c.dispose(); for (const m of this.marks?.values() || []) this.world.scene.remove(m); this.crew?.dispose(); this.crew = null; this.pit?.dispose(); this.pit = null; this.trip = new Trip(this); this.bayT = this.bayK = 0; this.craft?.dispose(); this.craft = null; this.crafts = new Map(); this.marks = new Map(); this.world.uni.uWake?.value.forEach(w => w.w = 0); }
   newJet(first) {
     const j = this.player = new Jet(this.key); j.maxHp = 100 + this.bonus.hp; j.hp = j.maxHp; this.refill(); j.abCmd = false; this.input.ab = false; this.dead = 0; this.trip.phase = null; this.subs = {};
     if (this.mi === 0) { const a = first ? 0 : rnd(0, 6.28); j.pos.set(first ? 0 : Math.sin(a) * 6000, 2600, first ? 6000 : Math.cos(a) * 6000); j.face(V(first ? 0 : -Math.sin(a), 0, first ? -1 : -Math.cos(a))); j.speed = 480; this.setThrottle(.75); } else this.trip.ready();
@@ -66,7 +68,7 @@ export class Game {
     const j = this.player, k = kind.toLowerCase(); if (this.trip.computer || this.trip.phase === 'READY' || this.dead) return this.say('升空後才能發射'); if (!j.ready(k)) return; if (!(j.n[k] > 0)) return this.say({ SRM: 'AIM-9X', LRM: 'AIM-120', ASM: 'AGM-84' }[kind] + ' 已用完，請返航補彈', true);
     let T = kind === 'ASM' ? this.shipTarget() : this.target; if (!T) return this.say(kind === 'ASM' ? '前方沒有敵艦' : '沒有目標'); const d = T.pos.distanceTo(j.pos), lim = { SRM: 5000, LRM: 15000, ASM: 38000 }[kind];
     if (T.isShip && kind !== 'ASM') return this.say(j.c.asm ? '打船請用 AGM-84 或機砲' : '打船請用機砲'); if (kind !== 'ASM' && !this.locked) return this.say('尚未鎖定'); if (d > lim) return this.say(`超出射程（${(d / 1000).toFixed(1)} / ${lim / 1000} 公里）`); if (kind === 'SRM' && t.copy(T.pos).sub(j.pos).normalize().dot(j.f) < .35) return this.say('目標不在前方');
-    const st = STATIONS[j.key][kind], s = st[Math.min(j.n[k], st.length) - 1]; this.fire(j, kind, T, true, V(s[0], s[1], -s[2]).applyQuaternion(j.q).add(j.pos)); j.n[k]--; j.cd[k] = kind === 'ASM' ? 2 : .7; this.world.puff(j.pos, ZERO, .8, [.9, .9, .9], .5, 2, 7); this.say({ SRM: 'FOX 2', LRM: 'FOX 3', ASM: 'AGM-84 發射' }[kind]);
+    const st = STATIONS[j.key][kind], s = st[Math.min(j.n[k], st.length) - 1]; if (st === STATIONS[j.key][kind] && STATIONS[j.key].inside && !(j.key === 'F35' && kind === 'SRM')) this.bayT = 1.3; this.fire(j, kind, T, true, V(s[0], s[1], -s[2]).applyQuaternion(j.q).add(j.pos)); j.n[k]--; j.cd[k] = kind === 'ASM' ? 2 : .7; this.world.puff(j.pos, ZERO, .8, [.9, .9, .9], .5, 2, 7); this.say({ SRM: 'FOX 2', LRM: 'FOX 3', ASM: 'AGM-84 發射' }[kind]);
   }
   shipTarget() { const j = this.player; if (this.target?.isShip) return this.target; let b = null, bs = -9; for (const s of this.ships) { const d = s.pos.distanceTo(j.pos), c = t.copy(s.pos).sub(j.pos).normalize().dot(j.f); if (d < 38000 && c > -.25 && c * .8 - d / 38000 > bs) { bs = c * .8 - d / 38000; b = s; } } return b; }
   bullet(from, dir, mine) { const g = STATIONS[from.key]?.gun || [0, 0, 5]; this.bullets.push({ p: V(g[0], g[1], -g[2]).applyQuaternion(from.q).add(from.pos), v: dir.clone().multiplyScalar(1200).addScaledVector(from.vd, from.speed * from.scale * .5), life: 1.7, mine }); }
@@ -169,11 +171,23 @@ export class Game {
     for (const s of this.sinking) { s.sink += dt; s.pos.y -= dt * .9; s.q.multiply(new THREE.Quaternion().setFromAxisAngle(t.set(0, 0, 1), dt * .012)); if (Math.random() < dt * 9) W.puff(t.copy(s.pos).add(t2.set(rnd(-30, 30), 22, rnd(-30, 30))), t2.set(6, 14, 0), 7, [.2, .15, .12], .75, 9, 45, .6, .1); } this.sinking = this.sinking.filter(s => s.sink < 36);
     const mk = new Set([...this.missiles, ...this.bombs]); for (const m of mk) { let o = this.marks.get(m); if (!o) { o = missileMesh(m.kind || 'BOMB'); W.scene.add(o); this.marks.set(m, o); } o.position.copy(m.pos); o.quaternion.copy(m.q); } for (const [m, o] of this.marks) if (!mk.has(m)) { W.scene.remove(o); this.marks.delete(m); }
     if (this.mi === 2) { const u = W.uni.uWake.value; this.ships.slice(0, 3).forEach((s, i) => u[i].set(s.pos.x, s.pos.z, Math.atan2(s.vd.x, -s.vd.z), 150)); for (let i = this.ships.length; i < 3; i++) u[i].w = 0; u[3].set(0, -42, 0, 320); }
-    this.craft.g.visible = !this.dead; if (!this.dead) { this.craft.update(j.pos, j.q, { gear: j.gear, burn: j.burn, inside: this.view === 'pit' }); this.craft.setStores({ SRM: j.n.srm, LRM: j.n.lrm, ASM: j.n.asm }); }
+    this.craft.g.visible = !this.dead; if (!this.dead) { this.craft.update(j.pos, j.q, { gear: j.gear, burn: j.burn, thr: j.thr, tv: j.tv || 0, tr: j.tr || 0, inside: this.inside, eye: this.pit?.eye }); const T = this.trip, load = T.phase === 'REARM', n = load ? T.had : { SRM: j.n.srm, LRM: j.n.lrm, ASM: j.n.asm }; this.craft.setStores(n, load ? T.fresh : null);
+      this.bayT = Math.max(0, (this.bayT || 0) - dt); this.bayK = clamp((this.bayK || 0) + (this.bayT > 0 || (load && T.t < T.total - 2.6) ? dt / .38 : -dt / .54), 0, 1); this.craft.setBay(this.bayK, n, load ? T.fresh : null); } this.pit?.update(this, !!this.inside && !this.dead, dt);
+    this.people(dt);
     if (this.firing) { const g = STATIONS[j.key].gun, p = t.set(g[0], g[1], -g[2] - 1).applyQuaternion(j.q).add(j.pos); W.glow(p, .5 + Math.random() * .4, 3, 2, .9); }
     if (this.trip.phase) { const c = W.cam.position, s = this.site; if (c.distanceTo(this.base) < 9000) for (const l of this.lamps) W.glow(l.p, .22, l.c[0] * 1.3, l.c[1] * 1.3, l.c[2] * 1.3, 1.1);
-      if (s.ship && this.trip.hook > .02 && !this.dead) { const a = -1.05 * this.trip.hook + .1, h = V(0, -1.0, 4.6), e = V(0, -1.0 + Math.sin(a) * 2.6, 4.6 + Math.cos(a) * 2.6); h.applyQuaternion(j.q).add(j.pos); e.applyQuaternion(j.q).add(j.pos); this.bar(0, h, e, .06, 0x33363a); if (this.trip.phase === 'ROLL') { const w = [-15, 15].map(x => { const q = s.at(x, s.wire); return V(q[0], s.y + .1, -q[1]); }), [, lz] = s.lane(j.pos), m = lz - 7 > s.wire ? e.setY(Math.max(e.y, s.y + .15)) : null; if (m) { this.bar(1, w[0], m, .035, 0x202225); this.bar(2, w[1], m, .035, 0x202225); } } } }
+    }
+    const T = this.trip, S = this.site, wire = T.phase === 'ROLL', tip = this.craft && !this.dead && S.ship ? this.craft.setHook(T.phase ? T.hook : 0, wire ? Math.asin(1.9 / 2.6) : 9) : null;
+    if (tip && wire && T.hook > .02) { const e = tip.applyQuaternion(j.q).add(j.pos), w = [-15, 15].map(x => { const q = S.at(x, S.wire); return V(q[0], S.y + .16, -q[1]); }), [, lz] = S.lane(e); if (lz > S.wire) { e.y = Math.max(e.y, S.y + .16); this.bar(1, w[0], e, .035, 0x202225); this.bar(2, w[1], e, .035, 0x202225); if (T.v > 8) W.glow(e, .16, 3, 1.9, .8); } }
     for (let i = 0; i < 3; i++) if (this.bars?.[i]) { this.bars[i].visible = this.bars[i].userData.t === this.time; }
+  }
+  // everybody working round the aircraft on the ground
+  people(dt) {
+    const C = this.crew, T = this.trip, S = this.site; if (!C) return; C.begin(); const y = S.y, spot = { x: S.spot?.[0], n: S.spot?.[1], y, chi: S.spotChi }, cat = { x: S.launch?.[0], n: S.launch?.[1], y, chi: S.launchChi };
+    if (T.phase && !this.dead) {
+      if (T.phase === 'REARM') C.rearm(spot, T.work, T.t, S.ship); else if (T.phase === 'IN' && T.track.len - T.s < 60) C.marshal(spot, T.track.len - T.s, T.t);
+      if (S.ship && ['OUT', 'LINE', 'READY', 'TAKEOFF'].includes(T.phase)) C.catapult(cat, dt, T.phase, T.t, T.phase === 'OUT' || T.phase === 'LINE' ? 0 : T.s, S.run);
+    } else C.jbd = 0; C.end();
   }
   bar(i, a, b, r, color) { this.bars ??= []; let m = this.bars[i]; if (!m) { m = this.bars[i] = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 1, 6).rotateX(Math.PI / 2), new THREE.MeshStandardMaterial({ color, roughness: .5 })); this.world.scene.add(m); } m.position.copy(a).add(b).multiplyScalar(.5); m.scale.set(r, r, a.distanceTo(b)); m.lookAt(b); m.visible = true; m.userData.t = this.time; }
 }

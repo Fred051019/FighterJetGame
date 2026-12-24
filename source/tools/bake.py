@@ -3,14 +3,15 @@ usage: python bake.py <PC project>/native <output assets folder>
 Output space is three.js: +X right, +Y up, -Z forward (the PC game is left-handed, +Z forward)."""
 import io, json, math, os, subprocess, sys, zipfile, zlib
 import numpy as np
+sys.path.insert(1, os.path.dirname(os.path.abspath(__file__)))
+import gear
 from PIL import Image
 
-SRC, OUT = os.path.abspath(sys.argv[1]), os.path.abspath(sys.argv[2])
+HERE = os.path.dirname(os.path.abspath(__file__)); SRC, OUT = os.path.abspath(sys.argv[1]), os.path.abspath(sys.argv[2])
 sys.path.insert(0, SRC); os.chdir(SRC)
 os.environ.update(SDL_VIDEODRIVER="dummy", SDL_AUDIODRIVER="dummy")
 os.makedirs(OUT + "/tex", exist_ok=True); os.makedirs(OUT + "/snd", exist_ok=True)
 index = {"models": {}, "batches": {}}
-LEG_X = {"F22": (.42, 1.15), "F16": (.4, 0), "F15": (.4, .9), "F35": (.36, 0), "F18": (.6, 0)}
 
 
 def pack(name, meshes):
@@ -42,18 +43,33 @@ def compact(P, N, U, C, I):
     return P[used], N[used], None if U is None else U[used], None if C is None else C[used], inv
 
 
-def leg_of(c, key):
-    x = abs(c[0]); a, b = LEG_X[key]
-    if c[2] > 1.55: return 0 if x < a else 3
-    return 3 if x < b else (1 if c[0] > 0 else 2)
-
-
 def flat(V, F, C):
     P = V[F].reshape(-1, 3); n = np.cross(P[1::3] - P[0::3], P[2::3] - P[0::3])
     n /= np.maximum(1e-9, np.linalg.norm(n, axis=1))[:, None]
     P, N, I = flip(P, np.repeat(n, 3, 0), np.arange(len(P)))
     q = np.round(np.c_[P, N * 4, np.repeat(C, 3, 0)], 3); _, a, inv = np.unique(q, axis=0, return_index=True, return_inverse=True)
     return P[a], N[a], np.repeat(C, 3, 0)[a].astype(np.uint8), inv.ravel()[I]
+
+
+from gpu import parts
+
+
+def arrays(v, at=(0, 0, 0)):
+    """Triangles of a model built in code (gpu/parts.py): (part, P, N, U, C, I)"""
+    P, N, I = flip(v["p"] + np.array(at, float), v["n"][:, :3] / 127.0, np.arange(len(v))); t = I.reshape(-1, 3)
+    bad = (np.cross(P[t[:, 1]] - P[t[:, 0]], P[t[:, 2]] - P[t[:, 0]]) * N[t].sum(1)).sum(1) < 0; t[bad] = t[bad][:, ::-1]
+    q = np.round(np.c_[P, N * 4, v["uv"], v["c"][:, :3]], 4); _, a, inv = np.unique(q, axis=0, return_index=True, return_inverse=True)
+    return None, P[a], N[a], None, v["c"][a, :3], inv.ravel()[t.ravel()]
+
+
+def built(key, at=(0, 0, 0), uv=False):
+    v, _, subs = parts.build(key); out = []
+    for part, a, n, *_ in subs:
+        q = v[a:a + n]; m = list(arrays(q, at)); m[0] = part
+        if uv and part >= 7:         # printed panel and displays need their texture coordinates
+            P, N, I = flip(q["p"], q["n"][:, :3] / 127.0, np.arange(n)); m = [part, P, N, q["uv"].astype(np.float32), None, I]
+        out.append(tuple(m))
+    return out
 
 
 zt = zipfile.ZipFile("assets/gpu/textures.zip")
@@ -63,7 +79,12 @@ for key in ["F22", "F16", "F15", "F35", "F18", "B52", "B1", "B2", "CARRIER"]:
     P0, N0 = v["p"].astype(float), v["n"][:, :3] / 127.0
     if key == "CARRIER":
         import scenery; P0 = scenery.clear_lane(P0)
-    for kind, a, n, t0, t1, t2 in subs.tolist():
+    S = subs.tolist(); tris = lambda k: {i: idx[q[1]:q[1] + q[2]].reshape(-1, 3) for i, q in enumerate(S) if q[0] == k}
+    wheels, hinges = {}, []
+    if key in gear.DOORS:
+        shut = list(tris(4).values()); sp, hinges = gear.split(key, P0, tris(1), np.concatenate(shut) if shut else [])
+        for i, label, T in sp: wheels.setdefault(i, []).append((label, T))
+    for si, (kind, a, n, t0, t1, t2) in enumerate(S):
         if key == "F18" and kind == 1: continue
         I = idx[a:a + n]
         if key == "CARRIER": t1 = -1
@@ -74,19 +95,31 @@ for key in ["F22", "F16", "F15", "F35", "F18", "B52", "B1", "B2", "CARRIER"]:
                 texs[t] = f"{key}_{t}.jpg"; im.save(f"{OUT}/tex/{key}_{t}.jpg", quality=84, progressive=False)
         tri = I.reshape(-1, 3)
         groups = {None: tri}
-        if kind == 1:
-            g = np.array([leg_of(c, key) for c in P0[tri].mean(1)]); groups = {q: tri[g == q] for q in range(4)}
+        if kind == 1: groups = dict(wheels[si])
+        if key == "F22" and si == 0:        # thrust-vectoring flaps: upper and lower, right and left
+            lab = gear.pieces(P0, tri); own = np.full(len(tri), -1)
+            for q in np.unique(lab):
+                p = P0[tri[lab == q]].reshape(-1, 3); lo, hi = p.min(0), p.max(0)
+                if lo[2] > -7.8 and hi[2] < -6.2 and (hi[1] < -1.3 or lo[1] > -1.1) and np.ptp(p[:, 0]) > .5: own[lab == q] = (0 if lo[1] > -1.1 else 1) + (0 if lo[0] > 0 else 2)
+            assert set(own) == {-1, 0, 1, 2, 3}
+            for q in np.unique(lab):        # wheel wells painted over the skin, and struts filed under the hull
+                c = P0[tri[lab == q]].reshape(-1, 3); lo, hi = c.min(0), c.max(0); c = (lo + hi) / 2
+                if c[1] < -1.15 and ((1.1 < abs(c[0]) < 2 and lo[2] > -4.4 and hi[2] < -1.2) or (abs(c[0]) < .5 and lo[2] > 2.6 and hi[2] < 6)): own[lab == q] = 9
+            groups = {None if q < 0 else "bay" if q == 9 else f"n{q}": tri[own == q] for q in np.unique(own)}
         for leg, T in groups.items():
             if not len(T): continue
             P, N, J = flip(P0, N0, T.ravel()); P, N, U, C, J = compact(P, N, v["uv"].astype(np.float32), v["c"][:, :3], J)
             plain = t0 < 0
-            out.append((dict(kind=kind, leg=leg, t0=t0, t1=t1, t2=t2), P, N, None if plain else U, C if plain or (C < 250).any() else None, J))
-    if key == "F18":            # wheels of the low-poly model
-        d = np.load("assets/models/F18.npz"); F, C = d["f0"][d["p0"] == 1], d["c0"][d["p0"] == 1]
-        g = np.array([leg_of(c, key) for c in d["v0"][F].mean(1)])
-        for q in range(3):
-            P, N, Cc, I = flat(d["v0"], F[g == q], C[g == q]); out.append((dict(kind=1, leg=q, t0=-1, t1=-1, t2=-1), P, N, None, Cc, I))
-    index["models"][key] = {"parts": pack(key, out)}
+            out.append((dict(kind=0 if leg == "skin" else 1 if leg == "bay" else kind, leg=leg, t0=t0, t1=t1, t2=t2), P, N, None if plain else U, C if plain or (C < 250).any() else None, J))
+    if key == "F18":            # the source has no usable wheels: ours are built in code
+        for leg, name, at in ((0, "N", (0, -1.05, 4.75)), (1, "R", (1.35, -.95, -1.75)), (2, "L", (-1.35, -.95, -1.75))):
+            for m in built("P:LEG:" + name, at): out.append((dict(kind=1, leg=f"l{leg}", t0=-1, t1=-1, t2=-1), *m[1:]))
+        for x, y, z, h, L in ((.34, -1.80, 4.7, .34, 1.7), (.95, -1.93, -1.7, .55, 1.7)):
+            for sg in (1, -1):
+                m = parts.Mesh(); m.box((sg * x, y - h / 2, z), (.03, h, L), (118, 124, 128))
+                out.append((dict(kind=1, leg=f"d{len(hinges)}", t0=-1, t1=-1, t2=-1), *arrays(m.done()[0])[1:])); hinges.append(dict(axis=2, p=[sg * x, y], a=-88 * sg, ajar=False))
+    if hinges: index["models"].setdefault(key, {})["doors"] = hinges
+    index["models"].setdefault(key, {})["parts"] = pack(key, out)
 
 for key, l in {"F22": 1, "F16": 1, "F15": 1, "F35": 1, "F18": 1, "B52": 1, "B1": 1, "B2": 1, "DESTROYER": 0, "FRIGATE": 0}.items():
     d = np.load(f"assets/models/{key}.npz"); keep = ~np.isin(d[f"p{l}"], (1, 5))
@@ -118,6 +151,19 @@ def batch(name, sb, drop=()):
         out.append((dict(name=w), P[a], N[a], None, C[a].astype(np.uint8), inv.ravel()[t.ravel()]))
     index["batches"][name] = pack(name, out)
 
+
+# cockpits and everything the ground crew needs
+import pygame, mfd, real_meshes
+pygame.init(); pygame.image.save(mfd.panel_print(), OUT + "/tex/panel.png"); Image.open(OUT + "/tex/panel.png").convert("RGB").save(OUT + "/tex/panel.jpg", quality=88); os.remove(OUT + "/tex/panel.png")
+info = real_meshes.fighter_meshes()[2]
+index["eye"] = {k: [float(q) for q in np.asarray(info[k]["eye"])] for k in parts.COCKPITS}
+index["pit"] = {k: pack("pit_" + k, [(dict(part=m[0]), *m[1:]) for m in built("P:COCKPIT:" + k, uv=True)]) for k in parts.COCKPITS}
+from weapon_show import LAYOUT
+index["bays"] = {k: [dict(name=n, cut=[float(q) for r in b.cut() for q in r], doors=[[float(q) for r in d for q in r] for d in b.doors(1)]) for n, b in LAYOUT[k]["bays"].items()] for k in ("F22", "F35")}
+index["racks"] = {k: {j: [[float(q) for q in s.pos] for s in LAYOUT[k][i] if s.bay] for i, j in (("SRM5", "SRM"), ("LRM15", "LRM"))} for k in ("F22", "F35")}
+KIT = [f"BAY:{k}:{b['name']}" for k in index["bays"] for b in index["bays"][k]] + "LOADER LARM LTABLE TRAILER TRUCK HOOK JBD AIM120 AIM9 AGM84".split() + [f"CREW:{c}:{p}" for c, ps in
+    {"red": "stand work", "olive": "stand work", "brown": "stand work", "green": "kneel", "yellow": "stand up up2 wave point"}.items() for p in ps.split()]
+index["kit"] = pack("kit", [(dict(name=k), *m[1:]) for k in KIT for m in built("P:" + k)])
 
 import scenery
 from terrain import terrain_height_surface

@@ -5,9 +5,9 @@ import * as A from './assets.js';
 export const SUN = new THREE.Vector3(.55, .62, .56).normalize();
 export const HAZE = new THREE.Color(.56, .69, .82), HAZE_D = 2.1e-5;
 export const QUALITY = {
-  low: { ratio: 1, N: 40, clouds: 26, shadow: 0, puffs: 1000, aa: false },
-  medium: { ratio: 1.5, N: 56, clouds: 44, shadow: 1024, puffs: 1800, aa: true },
-  high: { ratio: 2, N: 64, clouds: 64, shadow: 2048, puffs: 2600, aa: true },
+  low: { ratio: 1, N: 40, clouds: 26, shadow: 0, puffs: 1000, plume: 10, aa: false },
+  medium: { ratio: 1.5, N: 56, clouds: 44, shadow: 1024, puffs: 1800, plume: 14, aa: true },
+  high: { ratio: 2, N: 64, clouds: 64, shadow: 2048, puffs: 2600, plume: 20, aa: true },
 };
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 
@@ -26,7 +26,7 @@ const OUT = '\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n
 export class World {
   constructor(canvas, quality) {
     this.q = QUALITY[quality]; this.canvas = canvas;
-    const r = this.r = new THREE.WebGLRenderer({ canvas, antialias: this.q.aa, powerPreference: 'high-performance' });
+    const r = this.r = new THREE.WebGLRenderer({ canvas, antialias: this.q.aa, powerPreference: 'high-performance' }); r.localClippingEnabled = true;
     r.toneMapping = THREE.ACESFilmicToneMapping; r.toneMappingExposure = 1.12;
     r.shadowMap.enabled = !!this.q.shadow; r.shadowMap.type = THREE.PCFShadowMap;
     this.scene = new THREE.Scene(); this.scene.fog = new THREE.FogExp2(HAZE, HAZE_D);
@@ -244,7 +244,7 @@ export class World {
   }
 
   // ---------------------------------------------------------------- objects
-  async aircraft(key, near = true) { const [f, m] = await Promise.all([A.farModel(key), near && A.index.models[key].parts?.length ? A.model(key) : null]); return new Craft(this, key, f, m); }
+  async aircraft(key, near = true, own = false) { await A.loadKit(); const [f, m] = await Promise.all([A.farModel(key), near && A.index.models[key].parts?.length ? A.model(key) : null]); return new Craft(this, key, f, m, own); }
   render(dt) {
     const u = this.uni; u.uTime.value += dt; this.dome.position.copy(this.cam.position); this.cam.updateMatrixWorld();
     if (this.rings) this._moveGround(); if (this.cl) this._clouds(dt);
@@ -255,14 +255,17 @@ export class World {
   shadowAt(p, on) { if (!this.q.shadow) return; this.sun.castShadow = on; this.sun.target.position.copy(p); this.sun.position.copy(p).addScaledVector(SUN, 130); }
 }
 
-// Landing-gear hinges in the PC version's axes (+Z forward): pivot, axis, angle when up
+// Landing-gear hinges in the PC version's axes (+Z forward): pivot, axis, angle when up, turn about the leg itself, shift when up
 const LEGS = {
-  F22: [[[0, -1.15, 4], [1, 0, 0], -95], [[1.45, -1.3, -2.3], [0, 0, 1], 92]],
-  F16: [[[0, -1.75, 2.1], [1, 0, 0], 95], [[.75, -1.45, -.9], [1, 0, 0], -88]],
-  F15: [[[0, -.75, 3.3], [1, 0, 0], -95], [[1.25, -1.15, -1.7], [1, 0, 0], -92]],
-  F35: [[[0, -.95, 3.8], [1, 0, 0], -95], [[1.95, -.75, -1.6], [1, 0, 0], -88]],
-  F18: [[[0, -1.05, 3.6], [1, 0, 0], -92], [[1.35, -1.3, -1.9], [1, 0, 0], 90]],
+  F22: [[[0, -1.15, 4], [1, 0, 0], -95, 0, [0, .1, 0]], [[1.45, -1.3, -2.3], [0, 0, 1], 92, 0, [-.45, .25, 0]]],
+  F16: [[[0, -1.75, 2.1], [1, 0, 0], 95, 90, [0, .25, 0]], [[.75, -1.45, -.9], [1, 0, 0], -88, 90, [-.45, .35, 0]]],
+  F15: [[[0, -.75, 3.3], [1, 0, 0], -95, 0, [0, 0, 0]], [[1.25, -1.15, -1.7], [1, 0, 0], -92, 90, [-.35, .15, 0]]],
+  F35: [[[0, -.95, 3.8], [1, 0, 0], -95, 0, [0, .1, 0]], [[1.95, -.75, -1.6], [1, 0, 0], -88, 90, [-.1, .1, 0]]],
+  F18: [[[0, -1.05, 4.75], [1, 0, 0], -92, 0, [0, .1, 0]], [[1.35, -.95, -1.75], [1, 0, 0], 90, 90, [-.35, .15, 0]]],
 };
+// room for the stowed wheels: highest point (nose, main) and outer side (main); anything beyond is cut so it cannot show through the skin
+const LEG_ROOM = { F22: [-.8, -.95, 1.75], F16: [-1.45, -1.25, .6], F15: [-.45, -.8, 1.6], F35: [-.62, -.5, 2.2], F18: [-.75, -.8, 1.4] };
+const HOOK = { F35: [0, -1.05, -4.6], F18: [0, -.95, -4.6] };
 export const NOZZLES = {
   F22: [[-.8, -1.02, -7.05, .5, .3], [.8, -1.02, -7.05, .5, .3]], F16: [[0, -1.1, -7.05, .46, .46]], F15: [[-.84, -.59, -8.15, .42, .42], [.84, -.59, -8.15, .42, .42]],
   F35: [[0, -.52, -6.15, .5, .5]], F18: [[-.5, -1.19, -8.4, .32, .32], [.5, -1.19, -8.4, .32, .32]], B1: [-4.4, -3.05, 3.05, 4.4].map(x => [x, -3.36, -11.7, .56, .56]),
@@ -276,65 +279,115 @@ export const STATIONS = {
   F15: { SRM: [...pair(2.46, -.69, -.85), ...pair(3.39, -.69, -.85)], LRM: [...pair(2.03, -1.5, .1), ...pair(2.03, -1.46, -3.9), ...pair(.98, -1.58, -1.85), ...pair(.98, -1.5, -5.6)], gun: [1.55, .05, 2.9] },
   F18: { SRM: pair(6.16, -1.12, -2.3), LRM: [...pair(3.28, -1.76, -2.7), ...pair(3.74, -1.76, -2.7)], ASM: pair(2.25, -1.86, -2.1), gun: [0, -.62, 7.2] },
 };
-let missileGeo = {};
-const missileMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .5 });
-export function missileMesh(kind) {
-  if (!missileGeo[kind]) {
-    const [L, r, fin] = { SRM: [3, .064, .28], LRM: [3.65, .089, .32], ASM: [3.85, .17, .46], SSM: [5.5, .3, .8], BOMB: [3, .24, .4] }[kind], gs = [];
-    const paint = (g, c) => { g = g.index ? g.toNonIndexed() : g; const n = g.attributes.position.count, a = new Float32Array(n * 3); for (let i = 0; i < n; i++) a.set(c, i * 3); g.setAttribute('color', new THREE.BufferAttribute(a, 3)); g.deleteAttribute('uv'); gs.push(g); };
-    const body = kind === 'BOMB' ? [.10, .12, .08] : [.62, .63, .63];
-    paint(new THREE.CylinderGeometry(r, r, L * .86, 8).rotateX(Math.PI / 2).translate(0, 0, L * .07), body);
-    paint(new THREE.ConeGeometry(r, L * .14, 8).rotateX(-Math.PI / 2).translate(0, 0, -L * .43), kind === 'SRM' ? [.08, .08, .08] : [.75, .74, .70]);
-    for (const [z, s] of [[L * .42, 1], [kind === 'SRM' ? -L * .28 : L * .02, .8]]) for (let i = 0; i < 2; i++) paint(new THREE.BoxGeometry(fin * 2 * s, .012, L * .07).rotateZ(Math.PI / 4 + i * Math.PI / 2).translate(0, 0, z), [.5, .51, .52]);
-    let n = 0; for (const g of gs) n += g.attributes.position.count; const o = new THREE.BufferGeometry();
-    for (const k of ['position', 'normal', 'color']) { const a = new Float32Array(n * 3); let q = 0; for (const g of gs) { a.set(g.attributes[k].array, q); q += g.attributes[k].array.length; } o.setAttribute(k, new THREE.BufferAttribute(a, 3)); }
-    missileGeo[kind] = o;
-  }
-  return new THREE.Mesh(missileGeo[kind], missileMat);
+const bombMat = new THREE.MeshStandardMaterial({ color: 0x2c3424, roughness: .6 }), bombGeo = new THREE.CapsuleGeometry(.24, 2.4, 4, 10).rotateX(Math.PI / 2), ssmGeo = new THREE.CapsuleGeometry(.28, 4.8, 4, 10).rotateX(Math.PI / 2), ssmMat = new THREE.MeshStandardMaterial({ color: 0x9a9c98, roughness: .5 });
+export const MISSILE = { SRM: 'AIM9', LRM: 'AIM120', ASM: 'AGM84' };
+export function missileMesh(kind) { return MISSILE[kind] ? A.kitMesh(MISSILE[kind]) : kind === 'SSM' ? new THREE.Mesh(ssmGeo, ssmMat) : new THREE.Mesh(bombGeo, bombMat); }
+
+// Exhaust flame: a short ray march through a box behind the nozzle (as on the PC, with fewer steps).
+// It covers part of the background, so it stays visible against a bright sky.
+const plumeGeo = new THREE.BoxGeometry(4.4, 4.4, 1).translate(0, 0, .5);
+const plumeMat = steps => new THREE.ShaderMaterial({ uniforms: { burn: { value: 0 }, mil: { value: 0 }, t: { value: 0 }, flat_: { value: 0 }, thin: { value: 0 } }, transparent: true, depthWrite: false, side: THREE.BackSide,
+  blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
+  vertexShader: 'varying vec3 q; varying vec3 e; void main(){ q = position; e = (inverse(modelMatrix) * vec4(cameraPosition, 1.)).xyz; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }',
+  fragmentShader: `precision highp float; uniform float burn, mil, t, flat_, thin; varying vec3 q, e;
+    float h(vec3 p){ p = fract(p * .3183 + .1); p *= 17.; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
+    float n(vec3 x){ vec3 i = floor(x), f = fract(x); f = f * f * (3. - 2. * f); return mix(mix(mix(h(i), h(i + vec3(1,0,0)), f.x), mix(h(i + vec3(0,1,0)), h(i + vec3(1,1,0)), f.x), f.y), mix(mix(h(i + vec3(0,0,1)), h(i + vec3(1,0,1)), f.x), mix(h(i + vec3(0,1,1)), h(i + vec3(1,1,1)), f.x), f.y), f.z); }
+    void main(){
+      vec3 d = q - e, a = (vec3(-2.2, -2.2, 0.) - e) / d, b = (vec3(2.2, 2.2, 1.) - e) / d, lo = min(a, b), hi = max(a, b); float t0 = max(max(max(lo.x, lo.y), lo.z), 0.), t1 = min(min(hi.x, hi.y), hi.z); if (t1 <= t0) discard;
+      float ds = (t1 - t0) / float(${steps}), j = fract(sin(dot(gl_FragCoord.xy, vec2(12.99, 78.23))) * 43758.5), cells = 5. + 4. * burn, core = 0., outer = 0., hot = 0.;
+      for (int i = 0; i < ${steps}; i++) { vec3 p = e + d * (t0 + (float(i) + j) * ds); float z = p.z;
+        float r = mix(length(p.xy), pow(pow(abs(p.x), 6.) + pow(abs(p.y), 6.), 1. / 6.), flat_ * exp(-z * 5.)), u = n(vec3(p.xy * 2.4, z * 16. - t * 34.)), w = 1. + (.3 + thin * .9) * z + (u - .5) * .5 * z;
+        outer += exp(-r * r / (w * w) * 2.4) * pow(1. - z, 1.4) * (.65 + .5 * u); core += exp(-r * r / (w * w) * 6.8) * pow(1. - z, 2.2);
+        float c = pow(z, .88) * cells, f = abs(fract(c) - .5) * 2., g = (1. - f) * .72; hot += (1. - smoothstep(g - .1, g + .16, r)) * (1. - smoothstep(.15, .95, f)) * exp(-c * .42) * step(.18, c) * (1. - z); }
+      float len = min(length(d * vec3(1., 1., cells * 1.3)) * ds, .35);
+      vec3 col = mix(vec3(.10, .12, .20) * .5, vec3(1., .25, .05) * 1.6, burn) * outer + mix(vec3(.30, .38, .62) * .5, vec3(1., .5, .19) * 1.75, burn) * core + vec3(1., .74, .46) * 1.9 * burn * hot; col *= len * mil * (.95 + .05 * sin(t * 71.));
+      float o = 1. - exp(-(outer * .55 + core + hot) * len * mil * mix(.12, 1.15, burn)); col = 1. - exp(-col * 1.15); gl_FragColor = vec4(pow(col, vec3(.80)), o * .82); }` });
+
+// Weapon bays open by hiding part of the skin; the doors are copies of the same skin turned about their hinges.
+const INSIDE = `varying vec3 vO; bool inBox(vec4 a, vec4 b) { vec2 q = vO.xy - a.xy; float s = dot(q, a.zw), d = dot(q, vec2(a.w, -a.z)), k = abs(fract((abs(vO.x) + vO.y) / .31) - .5) * .2; return s > 0. && s < abs(b.x) && abs(d) < .3 && vO.z > b.y + k && vO.z < b.z - k; }\n`;
+function carve(mat, key, head, body, uniforms) {
+  mat.onBeforeCompile = s => { Object.assign(s.uniforms, uniforms); s.vertexShader = 'varying vec3 vO;\n' + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvO = vec3(position.xy, -position.z);'); s.fragmentShader = INSIDE + head + s.fragmentShader.replace('#include <clipping_planes_fragment>', body + '\n#include <clipping_planes_fragment>'); };
+  mat.customProgramCacheKey = () => key; return mat;
 }
-const plumeGeo = new THREE.ConeGeometry(1, 1, 14, 6, true).translate(0, -.5, 0).rotateX(-Math.PI / 2).rotateY(Math.PI).scale(1, 1, 1);
-const plumeMat = () => new THREE.ShaderMaterial({ uniforms: { k: { value: 0 }, t: { value: 0 } }, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
-  vertexShader: 'varying float z; varying float e; void main(){ z = clamp(position.z, 0., 1.); vec3 n = normalize(normalMatrix * vec3(position.xy, 0.0001)); vec4 v = modelViewMatrix * vec4(position, 1.); e = abs(dot(n, normalize(v.xyz))); gl_Position = projectionMatrix * v; }',
-  fragmentShader: 'uniform float k, t; varying float z, e; void main(){ float d = .72 + .5 * pow(abs(sin(z * 15.7)), 6.) * (1. - z); float f = .93 + .07 * sin(t * 90.); vec3 c = mix(vec3(1.5, .95, .75), vec3(.55, .22, .85), smoothstep(0., .5, z)); gl_FragColor = vec4(c * d * f * k * pow(1. - z, 1.7) * smoothstep(0., .9, e) * .9, 1.); }' });
 
 export class Craft {
-  constructor(world, key, far, near) {
-    this.world = world; this.key = key; this.g = new THREE.Group(); this.gear = 0; this.far = new THREE.Mesh(far.geo, far.mat); this.g.add(this.far);
-    this.near = new THREE.Group(); this.g.add(this.near); this.legs = []; this.doors = []; this.pit = []; this.skin = []; this.stores = {}; world.scene.add(this.g);
-    if (near) this._near(near); this.has = !!near; this.near.visible = false;
-    this.plumes = (NOZZLES[key] || []).map(n => { const m = new THREE.Mesh(plumeGeo, plumeMat()); m.position.set(n[0], n[1], -n[2]); m.userData.r = n; m.visible = false; m.renderOrder = 42; this.g.add(m); return m; });
+  constructor(world, key, far, near, own = false) {
+    this.world = world; this.key = key; this.g = new THREE.Group(); this.gear = 0; this.far = new THREE.Mesh(far.geo, far.mat); this.g.add(this.far); this.own = own; this.mats = [];
+    this.near = new THREE.Group(); this.g.add(this.near); this.legs = []; this.doors = []; this.shut = []; this.pit = []; this.skin = []; this.stores = {}; this.flaps = []; world.scene.add(this.g);
+    this.bays = own && A.index.bays[key] || []; this.bay = 0; this.cut = { uHole: { value: new THREE.Vector4() }, uA: { value: [0, 1, 2, 3].map(() => new THREE.Vector4()) }, uB: { value: [0, 1, 2, 3].map(() => new THREE.Vector4()) }, uN: { value: 0 } };
+    if (near) this._near(near); this.has = !!near; this.near.visible = false; if (this.bays.length) this._bays();
+    this.plumes = (NOZZLES[key] || []).map(n => { const m = new THREE.Mesh(plumeGeo, plumeMat(world.q.plume)); m.position.set(n[0], n[1], -n[2]); m.userData.r = n; m.visible = false; m.renderOrder = 42; m.frustumCulled = false; m.material.uniforms.flat_.value = key === 'F22' ? 1 : 0; this.g.add(m); return m; });
   }
   _near(near) {
-    const hinge = LEGS[this.key], piv = {};
+    const hinge = LEGS[this.key], piv = {}, defs = A.index.models[this.key].doors || [], hung = {};
     for (const p of near) {
-      const m = new THREE.Mesh(p.geo, p.mat); m.castShadow = p.kind < 2 || p.kind === 4; m.receiveShadow = p.kind < 2;
-      if (p.kind === 1 && hinge && p.leg < 3) {
-        if (!piv[p.leg]) {
-          const h = hinge[p.leg ? 1 : 0], s = p.leg === 2 ? -1 : 1, o = new THREE.Group(); o.position.set(h[0][0] * s, h[0][1], -h[0][2]);
+      let mat = p.mat; if (this.own && p.kind !== 2) { mat = p.mat.clone(); this.mats.push(mat); carve(mat, 'skin', 'uniform vec4 uHole, uA[4], uB[4]; uniform int uN;\n', 'for (int i = 0; i < 4; i++) if (i < uN && inBox(uA[i], uB[i])) discard;\nif (uHole.w > .5 && length((vO - uHole.xyz) * vec3(1.45, vO.y < uHole.y ? .8 : 1.6, vO.z < uHole.z ? .62 : .60)) < 1.) discard;', this.cut); }
+      const m = new THREE.Mesh(p.geo, mat); m.castShadow = p.kind < 2 || p.kind === 4; m.receiveShadow = p.kind < 2; const L = p.leg || '', i = +L.slice(1);
+      if (p.kind === 1 && hinge && L[0] === 'l') {
+        if (!piv[i]) {
+          const h = hinge[i ? 1 : 0], s = i === 2 ? -1 : 1, o = new THREE.Group(), at = V(h[0][0] * s, h[0][1], -h[0][2]); o.position.copy(at);
           // mirrored handedness: a turn about (a,b,c) by w becomes a turn about (a,b,-c) by -w
-          const ax = V(h[1][0], h[1][1] * s, -h[1][2] * s); piv[p.leg] = { o, ax, w: -h[2] * Math.PI / 180 }; this.near.add(o); this.legs.push(piv[p.leg]);
+          const ax = V(h[1][0], h[1][1] * s, -h[1][2] * s); piv[i] = { o, at, ax, w: -h[2] * Math.PI / 180, turn: h[3] * s * Math.PI / 180, off: V(h[4][0] * s, h[4][1], -h[4][2]), n: i, clip: this.own ? [new THREE.Plane(), new THREE.Plane()] : null }; this.near.add(o); this.legs.push(piv[i]);
         }
-        const q = piv[p.leg]; m.position.copy(q.o.position).negate(); q.o.add(m);
-      } else { this.near.add(m); if (p.kind === 1) { m.userData.gear = 1; this.doors.push(m); } if (p.kind === 4) { m.userData.gear = 0; this.doors.push(m); } if (p.kind === 5) this.pit.push(m); else if (p.kind !== 2) this.skin.push(m); else this.glass = m; }
+        const q = piv[i]; if (q.clip) { m.material = p.mat.clone(); m.material.clippingPlanes = q.clip; this.mats.push(m.material); } m.position.copy(q.at).negate(); q.o.add(m);
+      } else if (p.kind === 1 && L[0] === 'd') {
+        if (!hung[i]) { const d = defs[i], o = new THREE.Group(); if (d.axis === 2) o.position.set(d.p[0], d.p[1], 0); else o.position.set(0, d.p[0], -d.p[1]); hung[i] = { o, axis: d.axis, a: d.a * Math.PI / 180, ajar: d.ajar, leg: d.leg }; this.near.add(o); this.doors.push(hung[i]); }
+        m.position.copy(hung[i].o.position).negate(); hung[i].o.add(m);
+      } else if (L[0] === 'n') {      // F-22 thrust-vectoring flaps, hinged at their front edge
+        const o = new THREE.Group(); o.position.set(0, i & 1 ? -1.5 : -.79, 6.25); m.position.copy(o.position).negate(); o.add(m); this.near.add(o); this.flaps.push({ o, low: i & 1, side: i & 2 ? -1 : 1 }); this.skin.push(m);
+      } else { this.near.add(m); if (p.kind === 1) { m.userData.gear = 1; this.shut.push(m); } if (p.kind === 4) { m.userData.gear = 0; this.shut.push(m); } if (p.kind === 5) this.pit.push(m); else if (p.kind !== 2) this.skin.push(m); else this.glass = m; }
     }
   }
-  // k: 0 up .. 1 down
-  setGear(k) {
-    const e = 1 - k * k * (3 - 2 * k); for (const l of this.legs) { l.o.quaternion.setFromAxisAngle(l.ax, l.w * e); l.o.visible = k > .01; }
-    for (const d of this.doors) d.visible = d.userData.gear ? k > .01 : k <= .01;
+  _bays() {
+    this.bayDoors = []; this.boxes = new THREE.Group(); this.near.add(this.boxes); const sk = this.skin.filter(m => m.userData.gear === undefined || m.userData.gear === 0), a = V();
+    this.bays.forEach((b, i) => {
+      this.cut.uA.value[i].fromArray(b.cut, 0); this.cut.uB.value[i].fromArray(b.cut, 4); this.boxes.add(A.kitMesh(`BAY:${this.key}:${b.name}`));
+      for (const d of b.doors) {
+        const o = new THREE.Group(); o.position.set(d[0], d[1], 0); const uni = { uDA: { value: new THREE.Vector4(...d.slice(0, 4)) }, uDB: { value: new THREE.Vector4(...d.slice(4)) } };
+        for (const m of sk) {      // only the triangles near this door
+          const p = m.geometry.attributes.position, I = m.geometry.index.array, keep = []; const ok = k => { a.fromBufferAttribute(p, k); return a; };
+          for (let k = 0; k < I.length; k += 3) { let x0 = 9, x1 = -9, y0 = 9, y1 = -9, z0 = 99, z1 = -99; for (let e = 0; e < 3; e++) { ok(I[k + e]); x0 = Math.min(x0, a.x); x1 = Math.max(x1, a.x); y0 = Math.min(y0, a.y); y1 = Math.max(y1, a.y); z0 = Math.min(z0, -a.z); z1 = Math.max(z1, -a.z); } const ex = d[0] + d[2] * d[4], ey = d[1] + d[3] * d[4]; if (x1 > Math.min(d[0], ex) - .1 && x0 < Math.max(d[0], ex) + .1 && y1 > Math.min(d[1], ey) - .3 && y0 < Math.max(d[1], ey) + .3 && z1 > d[5] && z0 < d[6]) keep.push(I[k], I[k + 1], I[k + 2]); }
+          if (!keep.length) continue; const g = new THREE.BufferGeometry(); for (const n in m.geometry.attributes) g.setAttribute(n, m.geometry.attributes[n]); g.setIndex(keep); const M = m.material.clone(); M.side = THREE.DoubleSide; this.mats.push(M);
+          carve(M, 'door', 'uniform vec4 uDA, uDB;\n', 'if (!inBox(uDA, uDB)) discard;', uni); const q = new THREE.Mesh(g, M); q.position.copy(o.position).negate(); o.add(q);
+        }
+        // outward side of the opening decides which way the door turns
+        const n = V(d[3], -d[2], 0).multiplyScalar(Math.sign(d[2])); this.bayDoors.push({ o, w: d[7] * Math.sign(d[2] * n.y - d[3] * n.x) }); this.near.add(o); }
+    });
+    const R = A.index.racks[this.key]; this.rack = {}; for (const k in R) this.rack[k] = R[k].map(p => { const m = missileMesh(k); m.position.set(p[0], p[1], -p[2]); this.near.add(m); return m; });
   }
-  setStores(n) {
+  setBay(k, n, fresh) {
+    if (!this.bayDoors) return; this.bay = k; const e = k * k * (3 - 2 * k), on = k > .002; this.cut.uN.value = on ? this.bays.length : 0; this.boxes.visible = on; for (const d of this.bayDoors) { d.o.visible = on; d.o.rotation.z = d.w * e; }
+    for (const q in this.rack) this.rack[q].forEach((m, i) => m.visible = on && (i < n[q] || !!fresh?.has(q + i)));
+  }
+  setHook(k, max = 9) {
+    const h = HOOK[this.key]; if (!h) return null; if (!this.hook) { this.hook = A.kitMesh('HOOK'); this.hook.position.set(h[0], h[1], -h[2]); this.g.add(this.hook); } this.hook.visible = k > .01; const a = Math.min(max, (4 + 44 * k * k * (3 - 2 * k)) / 57.3); this.hook.rotation.x = a;
+    return V(h[0], h[1] - Math.sin(a) * 2.6, -h[2] + Math.cos(a) * 2.6);
+  }
+  // k: 0 up .. 1 down
+  // going up: the shut doors open, the legs swing, then every door closes flush and is swapped for the closed skin
+  setGear(k) {
+    const ease = x => { x = Math.min(1, Math.max(0, x)); return x * x * (3 - 2 * x); }, leg = ease((.86 - k) / .54), shut = ease((.32 - k) / .3), open = ease((1 - k) / .12), up = k < .003;
+    for (const l of this.legs) { l.o.quaternion.setFromAxisAngle(l.ax, l.w * leg); if (l.turn) l.o.quaternion.multiply(tq.setFromAxisAngle(UP, -l.turn * Math.min(1, leg * 1.3))); l.o.position.copy(l.at).addScaledVector(l.off, leg); l.o.visible = k > .14;
+      if (l.clip) { const c = LEG_ROOM[this.key], s = Math.sign(l.at.x); l.clip[0].set(DOWN, c[l.n ? 1 : 0]).applyMatrix4(this.g.matrixWorld); l.clip[1].set(tvv.set(-(s || 1), 0, 0), (l.n ? c[2] : 9) + (1 - leg) * 4).applyMatrix4(this.g.matrixWorld); } }
+    for (const d of this.doors) { const e = d.leg ? leg : d.ajar ? open * (1 - shut) : shut; if (d.axis === 2) d.o.rotation.z = d.a * e; else d.o.rotation.x = -d.a * e; d.o.visible = !up && !(d.leg && k < .14); }
+    for (const m of this.shut) m.visible = m.userData.gear ? !up : up;
+  }
+  setStores(n, fresh) {
     const st = STATIONS[this.key]; if (!st) return;
     for (const kind of ['SRM', 'LRM', 'ASM']) {
       if (!st[kind] || (st.inside && !(this.key === 'F35' && kind === 'SRM'))) continue; const L = this.stores[kind] ??= st[kind].map(p => { const m = missileMesh(kind); m.position.set(p[0], p[1], -p[2]); this.near.add(m); return m; });
-      L.forEach((m, i) => m.visible = i < n[kind]);
+      L.forEach((m, i) => m.visible = i < n[kind] || !!fresh?.has(kind + i));
     }
   }
-  update(pos, quat, { gear = 0, burn = 0, inside = false } = {}) {
-    this.g.position.copy(pos); this.g.quaternion.copy(quat); const d = pos.distanceTo(this.world.cam.position), near = this.has && d < 500;
+  update(pos, quat, { gear = 0, burn = 0, thr = 0, inside = false, eye = null, tv = 0, tr = 0 } = {}) {
+    this.g.position.copy(pos); this.g.quaternion.copy(quat); const d = pos.distanceTo(this.world.cam.position), near = this.has && (d < 500 || inside);
     this.near.visible = near; this.far.visible = !near;
-    if (near) { this.setGear(gear); for (const p of this.pit) p.visible = inside || d < 60; if (this.glass) this.glass.visible = !inside; }
-    for (const p of this.plumes) { p.visible = burn > .03; if (p.visible) { const r = p.userData.r; p.scale.set(r[3] * .95, r[4] * .95, 3 + 5.5 * burn); p.material.uniforms.k.value = Math.min(1, burn * 1.2); p.material.uniforms.t.value = this.world.uni.uTime.value; } }
+    if (near) { this.g.updateMatrixWorld(); this.setGear(gear); for (const p of this.pit) p.visible = !inside && d < 60; if (this.glass) this.glass.visible = !inside; if (this.own) { const h = this.cut.uHole.value; if (inside && eye) h.set(eye[0], eye[1], eye[2], 1); else h.w = 0; } }
+    for (const f of this.flaps) f.o.rotation.x = -(tv + tr * f.side) + (f.low ? 1 : -1) * .07 * burn;
+    const mil = Math.max(burn, thr), show = mil > .05 && d < (burn > .03 ? 5000 : 300) && !inside, W = this.world, thin = 1 - Math.exp(-Math.max(0, pos.y) / 9000);
+    for (const p of this.plumes) { p.visible = show; if (!show) continue; const r = p.userData.r, u = p.material.uniforms, R = Math.sqrt(r[3] * r[4]); const pt = this.flaps.length ? tv + tr * Math.sign(r[0]) : 0; p.rotation.x = -pt; p.position.set(r[0], r[1] + Math.sin(pt) * .9, -r[2]); p.scale.set(r[3], r[4], (5 + 10 * burn) * R * 1.8 * (.45 + .55 * mil) * (1 + .5 * thin)); u.burn.value = burn; u.mil.value = mil; u.thin.value = thin; u.t.value = W.uni.uTime.value;
+      if (burn > .03) { tvv.set(r[0], r[1], -r[2] + .1).applyQuaternion(quat).add(pos); const f = burn * (.9 + .1 * Math.sin(u.t.value * 71)); W.glow(tvv, R * 2.3, 1.1 * f, .55 * f, .2 * f, 1.4); } }
   }
-  dispose() { this.world.scene.remove(this.g); for (const p of this.plumes) p.material.dispose(); }
+  dispose() { this.world.scene.remove(this.g); for (const p of this.plumes) p.material.dispose(); for (const m of this.mats) m.dispose(); }
 }
+const tq = new THREE.Quaternion(), tvv = V(), UP = V(0, 1, 0), DOWN = V(0, -1, 0);

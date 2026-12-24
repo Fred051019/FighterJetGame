@@ -30,16 +30,16 @@ const mv = e => { if (e.pointerId !== sid) return; let x = (e.clientX - so[0]) /
 const up = e => { if (e.pointerId !== sid) return; sid = null; input.x = input.y = 0; knob.style.transform = ''; stick.classList.remove('on'); };
 $('#padL').addEventListener('pointermove', mv); for (const k of ['pointerup', 'pointercancel', 'lostpointercapture']) $('#padL').addEventListener(k, up);
 
-const cams = new Map(); let pinch = 0; const look = $('#padR');
-look.addEventListener('pointerdown', e => { cams.set(e.pointerId, [e.clientX, e.clientY]); try { look.setPointerCapture(e.pointerId); } catch {} pinch = 0; });
-look.addEventListener('pointermove', e => { const p = cams.get(e.pointerId); if (!p) return; const dx = e.clientX - p[0], dy = e.clientY - p[1]; cams.set(e.pointerId, [e.clientX, e.clientY]); if (cams.size > 1) { const q = [...cams.values()], d = Math.hypot(q[0][0] - q[1][0], q[0][1] - q[1][1]); if (pinch) orbit.d = clamp(orbit.d * pinch / d, 12, 90); pinch = d; return; } orbit.a -= dx * .008; orbit.e = clamp(orbit.e + dy * .006, -1.2, 1.35); orbit.on = true; orbit.back = 1.6; });
+const head = { a: 0, e: 0 }; let tap = 0; const cams = new Map(); let pinch = 0; const look = $('#padR');
+look.addEventListener('pointerdown', e => { const n = performance.now(); if (n - tap < 300 && view === 'pit') { head.a = head.e = 0; } tap = n; cams.set(e.pointerId, [e.clientX, e.clientY]); try { look.setPointerCapture(e.pointerId); } catch {} pinch = 0; });
+look.addEventListener('pointermove', e => { const p = cams.get(e.pointerId); if (!p) return; const dx = e.clientX - p[0], dy = e.clientY - p[1]; cams.set(e.pointerId, [e.clientX, e.clientY]); if (cams.size > 1) { const q = [...cams.values()], d = Math.hypot(q[0][0] - q[1][0], q[0][1] - q[1][1]); if (pinch) orbit.d = clamp(orbit.d * pinch / d, 12, 90); pinch = d; return; } if (view === 'pit' && game.inside) { head.a = clamp(head.a - dx * .006, -2.6, 2.6); head.e = clamp(head.e - dy * .005, -1, 1.2); return; } orbit.a -= dx * .008; orbit.e = clamp(orbit.e + dy * .006, -1.2, 1.35); orbit.on = true; orbit.back = 1.6; });
 for (const k of ['pointerup', 'pointercancel']) look.addEventListener(k, e => { cams.delete(e.pointerId); pinch = 0; });
 
 const thr = $('#thr'); let tid = null; const tset = e => { const b = thr.getBoundingClientRect(); input.thr = clamp(1 - (e.clientY - b.top - 14) / (b.height - 28), 0, 1); };
 thr.addEventListener('pointerdown', e => { tid = e.pointerId; try { thr.setPointerCapture(tid); } catch {} tset(e); }); thr.addEventListener('pointermove', e => { if (e.pointerId === tid) tset(e); }); for (const k of ['pointerup', 'pointercancel']) thr.addEventListener(k, () => tid = null);
 const press = (id, down, upf) => { const b = $(id); b.addEventListener('pointerdown', e => { e.preventDefault(); b.classList.add('down'); try { b.setPointerCapture(e.pointerId); } catch {} down(); navigator.vibrate?.(8); }); for (const k of ['pointerup', 'pointercancel', 'lostpointercapture']) b.addEventListener(k, () => { b.classList.remove('down'); upf?.(); }); };
 press('#gun', () => input.gun = true, () => input.gun = false); press('#srm', () => game.shoot('SRM')); press('#lrm', () => game.shoot('LRM')); press('#asm', () => game.shoot('ASM')); press('#cm', () => game.counter());
-press('#ab', () => { input.ab = !input.ab; if (input.ab) input.thr = 1; }); press('#next', () => game.cycle()); press('#view', () => { view = { chase: 'pit', pit: 'orbit', orbit: 'chase' }[view]; orbit.a = 0; orbit.e = view === 'orbit' ? .25 : .12; orbit.on = false; game.say({ chase: '追尾視角', pit: '座艙視角', orbit: '環繞視角，拖曳畫面轉動' }[view]); });
+press('#ab', () => { input.ab = !input.ab; if (input.ab) input.thr = 1; }); press('#next', () => game.cycle()); press('#view', () => { view = { chase: 'pit', pit: 'orbit', orbit: 'chase' }[view]; orbit.a = 0; orbit.e = view === 'orbit' ? .25 : .12; orbit.on = false; head.a = head.e = 0; game.say({ chase: '追尾視角', pit: '座艙視角，拖曳轉頭，點兩下回正', orbit: '環繞視角，拖曳畫面轉動' }[view]); });
 press('#rtb', () => { const t = game.trip; if (game.dead) return; if (t.computer && t.phase !== 'TRANSIT' && t.phase !== 'FINAL') return game.say('地勤作業中，可按「快轉」'); if (t.phase === 'READY') return game.say('已在地面'); $('#rtbNo').textContent = t.phase ? '取消返航' : '繼續作戰'; panel('rtbP'); }); press('#skip', () => game.trip.skip()); press('#pause', () => pause(true));
 $('#rtbA').onclick = () => { panel(); game.trip.start(true); }; $('#rtbM').onclick = () => { panel(); if (game.trip.computer) game.trip.release('由你操控'); game.trip.start(false); }; $('#rtbNo').onclick = () => { panel(); if (game.trip.phase) game.trip.cancel(); };
 const pause = on => { if (mode !== 'play' || game.over?.done) return; if (on && !$('#upP').hidden) return; panel(on ? 'pauseP' : null); audio.quiet(on); if (!on) last = performance.now(); };
@@ -65,7 +65,7 @@ const tryFull = () => { const d = document.documentElement; if (phone && !docume
 $('#go').onclick = () => { audio.unlock(); tryFull(); start(); };
 async function start() {
   if (busy) return; busy = true; panel(); showN++; screen_('load'); $('#bar').style.width = '4%'; $('#loadT').textContent = '載入場景';
-  try { await game.load(set.mission, set.jet, f => $('#bar').style.width = f * 100 + '%'); show?.dispose(); show = null; await game.begin(set.mission, set.jet); view = 'chase'; camQ.copy(game.player.q); orbit = { a: 0, e: .12, d: 22, on: false, back: 0 }; body.classList.toggle('noasm', !JETS[set.jet].asm); last = performance.now(); screen_('play'); world.scale = 1; world.slow = 1 / 60; world.hold = 5; }
+  try { await game.load(set.mission, set.jet, f => $('#bar').style.width = f * 100 + '%'); show?.dispose(); show = null; await game.begin(set.mission, set.jet); view = 'chase'; head.a = head.e = 0; camQ.copy(game.player.q); orbit = { a: 0, e: .12, d: 22, on: false, back: 0 }; body.classList.toggle('noasm', !JETS[set.jet].asm); last = performance.now(); screen_('play'); world.scale = 1; world.slow = 1 / 60; world.hold = 5; }
   catch (e) { console.error(e); $('#loadT').textContent = '載入失敗，請確認網路後重新整理頁面'; } busy = false;
 }
 $('#helpB').onclick = () => panel('helpP'); $('#setB').onclick = $('#setB2').onclick = () => { opts(); panel('setP'); }; $('#credB').onclick = () => panel('credP'); document.querySelectorAll('.close').forEach(b => b.onclick = () => panel(mode === 'play' ? 'pauseP' : null));
@@ -73,14 +73,15 @@ function opts() { for (const g of document.querySelectorAll('[data-set]')) { con
 
 // ---------------------------------------------------------------- camera
 const c1 = V(), c2 = V(), q1 = new THREE.Quaternion(), e1 = new THREE.Euler();
-const PIT = { F22: [0, .95, 4.2], F16: [0, .85, 3.35], F15: [0, 1.0, 4.9], F35: [0, .75, 4.1], F18: [0, .6, 4.9] };
 const FILM = { TRANSIT: [.5, .22, 30], FINAL: [2.5, .1, 26], ROLL: [2.2, .14, 30], IN: [-.8, .3, 26], REARM: [.9, .28, 17], OUT: [.7, .25, 24], LINE: [2.7, .12, 20], TAKEOFF: [2.35, .08, 27] };
 function camera(dt) {
   const j = game.player, C = world.cam, trip = game.trip; if (game.cut > 0) camQ.copy(j.q); let fov = 62, film = trip.computer && !orbit.on && view !== 'pit'; game.view = view;
   if (orbit.back > 0 && !cams.size) { orbit.back -= dt; if (orbit.back <= 0 && view !== 'orbit') { orbit.on = false; } } if (trip.computer && view === 'orbit') film = !orbit.on;
   if (game.dead) { C.position.y += dt * 4; C.lookAt(j.pos); return; }
-  if (view === 'pit' && !trip.ground | (view === 'pit' && trip.phase === 'READY')) {
-    const p = PIT[j.key]; C.position.copy(c1.set(p[0], p[1], -p[2]).applyQuaternion(j.q).add(j.pos)); e1.set(orbit.on ? -orbit.e + .12 : 0, orbit.on ? orbit.a : 0, 0, 'YXZ'); C.quaternion.copy(j.q).multiply(q1.setFromEuler(e1)); if (!orbit.on) { orbit.a = 0; orbit.e = .12; } fov = 70; world.cam.near = .15;
+  // the pilot's own eye point inside the canopy; the head stays where it was turned (double tap: look ahead)
+  game.inside = view === 'pit' && !trip.ground || (view === 'pit' && trip.phase === 'READY');
+  if (game.inside) {
+    const p = game.pit.eye, a = head.a, w = 1 - Math.min(1, Math.abs(a) / 1.2); C.position.copy(c1.set(p[0] - Math.sin(a) * .1, p[1] - .05 * (1 - Math.cos(a)), -p[2]).applyQuaternion(j.q).add(j.pos)); e1.set(head.e - .087 * w, a, 0, 'YXZ'); C.quaternion.copy(j.q).multiply(q1.setFromEuler(e1)); fov = 62 + j.burn * 3; world.cam.near = .1; if (j.burn > .3) { C.position.y += (Math.random() - .5) * .006 * j.burn; }
   } else {
     world.cam.near = 1;
     if (film || view === 'orbit' || orbit.on || (view === 'pit')) {
@@ -100,7 +101,7 @@ function camera(dt) {
 const els = { srm: $('#srm i'), lrm: $('#lrm i'), asm: $('#asm i'), gun: $('#gun i'), cm: $('#cm i'), fill: $('#thr div'), pct: $('#thr span') }, put = (e, v) => { if (e.textContent !== v) e.textContent = v; };
 function buttons() {
   const j = game.player, t = game.trip, n = j.n; put(els.srm, '' + n.srm); put(els.lrm, '' + n.lrm); put(els.asm, '' + n.asm); put(els.gun, '' + n.gun); put(els.cm, `${n.flare}/${n.chaff}`); els.fill.style.height = input.thr * 100 + '%'; put(els.pct, Math.round(input.thr * 100) + '%');
-  const T = game.target, d = T ? T.pos.distanceTo(j.pos) : 1e9, cl = (id, k, v) => $(id).classList.toggle(k, v); cl('#srm', 'ready', game.locked && d < 5000 && n.srm > 0 && !T?.isShip); cl('#lrm', 'ready', game.locked && d < 15000 && n.lrm > 0 && !T?.isShip); cl('#ab', 'lit', j.ab || (input.ab && t.phase === 'READY')); cl('#ab', 'out', j.lock > 0); cl('#cm', 'warn', !!game.incoming?.length && !game.playerSafe); cl('#rtb', 'warn', !!game.low && !t.phase); cl('#srm', 'none', !n.srm); cl('#lrm', 'none', !n.lrm); cl('#asm', 'none', !n.asm); if (j.lock > 0) input.ab = false;
+  const T = game.target, d = T ? T.pos.distanceTo(j.pos) : 1e9, cl = (id, k, v) => $(id).classList.toggle(k, v); cl('#srm', 'ready', game.locked && d < 5000 && n.srm > 0 && !T?.isShip); cl('#lrm', 'ready', game.locked && d < 15000 && n.lrm > 0 && !T?.isShip); cl('#ab', 'lit', j.ab || (input.ab && t.phase === 'READY')); cl('#ab', 'out', j.lock > 0); cl('#cm', 'warn', !!game.incoming?.length && !game.playerSafe); cl('#rtb', 'warn', !!game.low && !t.phase); cl('#srm', 'none', !n.srm); cl('#lrm', 'none', !n.lrm); cl('#asm', 'none', !n.asm); if (j.lock > 0) input.ab = false; const f = Math.round(Math.max(0, j.fuel / j.c.ab) * 50) * 2; if (f !== buttons.f) { buttons.f = f; $('#ab').style.setProperty('--f', f + '%'); }
   body.classList.toggle('film', !!t.computer); $('#skip').hidden = !['TRANSIT', 'IN', 'REARM', 'OUT'].includes(t.phase);
 }
 export function step(dt) {
@@ -119,6 +120,6 @@ function loop(now) { requestAnimationFrame(loop); if (document.hidden) return; c
     if (!window.DecompressionStream || !document.createElement('canvas').getContext('webgl2')) throw new Error('old');
     screen_('load'); await A.loadIndex(); world = new World($('#scene'), set.quality); game = new Game(world, audio, input); resize(); game.onUpgrade = u => { $('#ups').innerHTML = u.map((x, i) => `<button data-i="${i}"><b>${x[0]}</b><span>${x[1]}</span></button>`).join(''); $('#upP').hidden = false; }; $('#ups').onclick = e => { const b = e.target.closest('button'); if (b) { game.choose(+b.dataset.i); $('#upP').hidden = true; } };
     game.onEnd = o => { $('#endT').textContent = o.win ? '任務成功' : '任務失敗'; $('#endS').textContent = `${o.why}｜擊落 ${game.kills}｜得分 ${game.score.toLocaleString()}`; $('#upP').hidden = true; panel('endP'); audio.silence(); };
-    window.VD = { game, world, input, step, render, audio, get mode() { return mode; }, setView: v => view = v, set, start, orbit: () => orbit }; menu(); if (!params.has('still')) requestAnimationFrame(t => { last = t; loop(t); });
+    window.VD = { game, world, input, step, render, audio, get mode() { return mode; }, setView: v => view = v, head, set, start, orbit: () => orbit }; menu(); if (!params.has('still')) requestAnimationFrame(t => { last = t; loop(t); });
   } catch (e) { console.error(e); screen_('load'); $('#loadT').textContent = e.message === 'old' ? '這個瀏覽器太舊，請更新系統（iPhone 需要 iOS 16.4 以上）' : '載入失敗，請確認網路後重新整理頁面'; }
 })();

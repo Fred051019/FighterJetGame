@@ -1,10 +1,11 @@
 // Return to base or carrier: route, landing, taxi, rearming, take-off. Same procedure as the PC version's recovery.py.
 import * as THREE from 'three';
 import * as A from './assets.js';
-import { missileMesh, STATIONS } from './world.js';
+import { STATIONS } from './world.js';
 import { V, clamp } from './sim.js';
 
-const KN = .5144, smooth = t => { t = clamp(t, 0, 1); return t * t * (3 - 2 * t); }, wrap = a => Math.atan2(Math.sin(a), Math.cos(a));
+export const smooth = t => { t = clamp(t, 0, 1); return t * t * (3 - 2 * t); };
+const KN = .5144, wrap = a => Math.atan2(Math.sin(a), Math.cos(a));
 // map points are [x, n] with n = north (-z); headings are clockwise from north
 const dir = c => [Math.sin(c), Math.cos(c)];
 
@@ -50,7 +51,7 @@ export const site = {
 
 const NAMES = { TRANSIT: '返航', FINAL: '進場', ROLL: '著陸', IN: '滑行', REARM: '掛彈', OUT: '滑行', LINE: '就位', TAKEOFF: '起飛', GUIDE: '手動進場', READY: '等待起飛' };
 export class Trip {
-  constructor(G) { this.G = G; this.phase = null; this.auto = true; this.hook = 0; this.load = []; }
+  constructor(G) { this.G = G; this.phase = null; this.auto = true; this.hook = 0; this.fresh = null; }
   get site() { return this.G.site; }
   get label() { return NAMES[this.phase] || ''; }
   get flying() { return this.phase === 'TRANSIT' || this.phase === 'FINAL' || this.phase === 'TAKEOFF'; }
@@ -74,7 +75,7 @@ export class Trip {
   skip() { if (this.phase === 'TRANSIT') { this.s = Math.max(this.s, this.track.len - 900); this.v = 130; } else if (this.phase === 'IN' || this.phase === 'OUT') this.s = Math.max(this.s, this.track.len - 12); else if (this.phase === 'REARM') this.t = Math.max(this.t, this.total - .8); else return; this.G.cut = .35; }
 
   pose(x, n, y, chi, pitch, bank, dt) {
-    const j = this.G.player; j.pos.set(x, y, -n); const e = new THREE.Euler(pitch, -chi, -bank, 'YXZ'); j.q.setFromEuler(e); j.axes(); const f = dir(chi); j.vd.set(f[0] * Math.cos(this.gam || 0), Math.sin(this.gam || 0), -f[1] * Math.cos(this.gam || 0)); j.speed = Math.max(0, this.v / KN); j.scale = KN; j.gf = 1; j.aoa = 0; j.black = 0; j.pr = j.rr = j.yr = 0;
+    const j = this.G.player; j.pos.set(x, y, -n); const e = new THREE.Euler(pitch, -chi, -bank, 'YXZ'); j.q.setFromEuler(e); j.axes(); const f = dir(chi); j.vd.set(f[0] * Math.cos(this.gam || 0), Math.sin(this.gam || 0), -f[1] * Math.cos(this.gam || 0)); j.speed = Math.max(0, this.v / KN); j.scale = KN; j.gf = 1; j.aoa = 0; j.black = 0; j.pr = j.rr = j.yr = 0; j.tr = 0; j.tv = this.phase === 'LINE' ? Math.sin(this.t * 4) * .3 * smooth(2 - this.t) : 0;
   }
   update(dt) {
     if (!this.phase) return false; const G = this.G, j = G.player, S = this.site; this.t += dt; const f = dir(S.chi);
@@ -98,8 +99,8 @@ export class Trip {
       this.v += clamp(lim - this.v, -4 * dt, 2.2 * dt); this.s += this.v * dt; const p = T.pos(this.s); this.gam = 0; this.pose(p[0], p[1], S.y + 3, T.chi(this.s), 0, clamp(-T.bend(this.s, w) * this.v * this.v * .006, -.03, .03), dt);
       if (this.s >= T.len - .15) { this.v = 0; if (this.phase === 'IN') this.rearm(); else { this.set('LINE'); G.say(S.ship ? '彈射器就位' : '對正跑道'); } } return true;
     }
-    if (this.phase === 'REARM') { this._crew(dt); if (this.t >= this.total) { for (const m of this.load) G.world.scene.remove(m.m); this.load = []; G.refill(); this.taxiOut(); } return true; }
-    if (this.phase === 'LINE') { j.thr = 1; if (this.t > 2) { if (this.auto) { this.s = 0; this.v = 0; this.set('TAKEOFF'); G.audio.play('burner_light', .8); } else { this.ready(); } } return true; }
+    if (this.phase === 'REARM') { this._crew(dt); if (this.t >= this.total) { this.fresh = null; G.refill(); this.taxiOut(); } return true; }
+    if (this.phase === 'LINE') { j.thr = 1; if (this.auto && this.t > (S.ship ? 1.9 : 1)) j.burn += (1 - j.burn) * Math.min(1, 4 * dt); if (this.t > (S.ship ? 3.2 : 2)) { if (this.auto) { this.s = 0; this.v = 0; this.set('TAKEOFF'); G.audio.play('burner_light', .8); } else { this.ready(); } } return true; }
     if (this.phase === 'TAKEOFF') { this._takeoff(dt); return true; }
     if (this.phase === 'READY') return this._ready(dt);
   }
@@ -126,12 +127,13 @@ export class Trip {
   taxiIn() { const j = this.G.player, S = this.site, p = [j.pos.x, -j.pos.z]; this.track = new Track(S.ship ? dubins(p, S.chi, S.spot, S.spotChi, 9.5, 1) : rounded([p, [0, this.exit], [-180, this.exit], [-180, S.spot[1]], S.spot], 42)); this.s = 0; this.set('IN'); }
   taxiOut() { const S = this.site, [x, n] = S.spot; this.track = new Track(S.ship ? dubins(S.spot, S.spotChi, S.launch, S.launchChi, 9, .7) : rounded([[x, n], [x - 38, n], [x - 38, n - 36], [-180, n - 36], [-180, 120], [0, 120], [0, 205]], 24)); this.s = 0; this.v = 0; this.set('OUT'); }
   rearm() {
-    const G = this.G, j = G.player, st = STATIONS[j.key]; this.set('REARM'); G.say('地勤掛彈中'); const jobs = []; for (const k of ['SRM', 'LRM', 'ASM']) for (let i = j.n[k.toLowerCase()]; i < Math.min(j.max[k.toLowerCase()], (st[k] || []).length); i++) jobs.push([k, i, st[k][i]]);
-    this.load = jobs.map(([k, i, p], q) => { const m = missileMesh(k), cart = new THREE.Mesh(new THREE.BoxGeometry(1, .5, 2.6), new THREE.MeshStandardMaterial({ color: 0xb89a2c, roughness: .8 })); cart.position.y = -.55; const g = new THREE.Group(); g.add(m, cart); g.visible = false; G.world.scene.add(g); return { m: g, cart, k, i, p, t: .6 + q * .85, done: false }; }); this.total = Math.max(5, 3.6 + jobs.length * .85); this.fill = false;
+    const G = this.G, j = G.player, S = this.site, st = { ...STATIONS[j.key], ...A.index.racks[j.key] }, jobs = { 1: [], '-1': [] }; this.set('REARM'); G.say('地勤掛彈、加油中'); this.fresh = new Set(); this.had = { SRM: j.n.srm, LRM: j.n.lrm, ASM: j.n.asm };
+    for (const k of ['SRM', 'LRM', 'ASM']) for (let i = this.had[k]; i < Math.min(j.max[k.toLowerCase()], (st[k] || []).length); i++) jobs[st[k][i][0] >= 0 ? 1 : -1].push({ k, i, p: st[k][i] });
+    const n = Math.max(jobs[1].length, jobs[-1].length), cycle = clamp(20 / Math.max(1, n), 2.3, 4.2); this.work = { jobs, cycle, total: Math.max(9, 3 + n * cycle + 3.2), z: { 1: 0, '-1': 0 } }; this.total = this.work.total; this.from = { gun: j.n.gun, flare: j.n.flare, chaff: j.n.chaff, hp: j.hp };
   }
   _crew() {
-    const G = this.G, j = G.player; for (const L of this.load) { const k = (this.t - L.t) / 2.2; if (k < 0) continue; const s = Math.sign(L.p[0]) || 1, side = 1 - smooth(k / .7), up = smooth((k - .7) / .3), low = -3 + .95, lp = V(L.p[0] + s * side * 14, low + (L.p[1] - low) * up, -L.p[2]).applyQuaternion(j.q).add(j.pos); L.m.visible = k < 1.02; L.m.position.copy(lp); L.m.quaternion.copy(j.q); L.cart.visible = up < .5; if (k >= 1 && !L.done) { L.done = true; j.n[L.k.toLowerCase()]++; G.audio.play('reload', .6); } }
-    if (this.t > this.total - 1.6 && !this.fill) { this.fill = true; G.audio.play('reload', .8); }
+    const G = this.G, j = G.player, w = this.work, k = clamp((this.t - 2) / Math.max(1, w.total - 5), 0, 1); for (const a of ['gun', 'flare', 'chaff']) j.n[a] = Math.round(this.from[a] + (j.max[a] - this.from[a]) * k); j.hp = Math.max(j.hp, this.from.hp + (j.maxHp - this.from.hp) * k);
+    for (const s of [1, -1]) w.jobs[s].forEach((q, i) => { if (!q.done && this.t - 2 >= (i + .66) * w.cycle) { q.done = true; this.fresh.add(q.k + q.i); j.n[q.k.toLowerCase()]++; G.audio.play('reload', .6); G.say(`${{ SRM: 'AIM-9X', LRM: 'AIM-120', ASM: 'AGM-84' }[q.k]} 掛載完成`); } });
   }
   // hand-flown approach: where the aircraft is relative to the glide path
   guide() { const S = this.site, p = this.G.player.pos, f = dir(S.chi), dx = p.x - S.touch[0], dn = -p.z - S.touch[1], along = -(dx * f[0] + dn * f[1]); return { along, side: dx * f[1] - dn * f[0], high: p.y - 3 - S.y - along * Math.tan(S.glide) }; }

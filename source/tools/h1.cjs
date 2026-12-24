@@ -1,0 +1,8 @@
+// cockpit head: a real drag turns it, it stays, a double tap centres it; bay doors close again
+module.exports = async ({ p, shot, begin }) => { await begin(0, 'F22'); const c = await p.context().newCDPSession(p), T = (type, pts) => c.send('Input.dispatchTouchEvent', { type, touchPoints: pts.map(([x, y]) => ({ x, y, id: 1 })) });
+  const sim = n => p.evaluate(n => { for (let i = 0; i < n * 60; i++) VD.step(1 / 60); }, n), head = () => p.evaluate(() => JSON.stringify(VD.head));
+  await p.locator('#view').tap(); await sim(.1); const R = await p.evaluate(() => { const r = document.querySelector('#padR').getBoundingClientRect(); return [r.left, r.top, r.width, r.height]; }), X = Math.max(R[0] + 40, 460), Y = 130; console.log('pad', R, await p.evaluate(([x, y]) => document.elementFromPoint(x, y)?.id, [X, Y]));
+  console.log('inside', await p.evaluate(() => VD.game.inside), await head());
+  await T('touchStart', [[X, Y]]); for (let x = X; x <= X + 120; x += 20) await T('touchMove', [[x, Y + 5]]); await T('touchEnd', []); await sim(.1); console.log('after drag', await head()); await sim(6); console.log('6 s later', await head()); await shot('head');
+  for (let i = 0; i < 2; i++) { await T('touchStart', [[X, Y]]); await T('touchEnd', []); await p.waitForTimeout(60); } await sim(1.5); console.log('double tap', await head());
+  await p.evaluate(() => { const g = VD.game; g.manual = true; g.lockT = 9; g.locked = true; g.target ??= g.jets[0]; g.shoot('LRM'); }); await sim(.7); const a = await p.evaluate(() => VD.game.bayK); await sim(6); console.log('bay', a, await p.evaluate(() => VD.game.bayK)); };
