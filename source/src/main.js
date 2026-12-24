@@ -81,7 +81,7 @@ function camera(dt) {
   // the pilot's own eye point inside the canopy; the head stays where it was turned (double tap: look ahead)
   game.inside = view === 'pit' && !trip.ground || (view === 'pit' && trip.phase === 'READY');
   if (game.inside) {
-    const p = game.pit.eye, a = head.a, w = 1 - Math.min(1, Math.abs(a) / 1.2); C.position.copy(c1.set(p[0] - Math.sin(a) * .1, p[1] - .05 * (1 - Math.cos(a)), -p[2]).applyQuaternion(j.q).add(j.pos)); e1.set(head.e - .087 * w, a, 0, 'YXZ'); C.quaternion.copy(j.q).multiply(q1.setFromEuler(e1)); fov = 62 + j.burn * 3; world.cam.near = .1; if (j.burn > .3) { C.position.y += (Math.random() - .5) * .006 * j.burn; }
+    const p = game.pit.eye, a = head.a, w = 1 - Math.min(1, Math.abs(a) / 1.2); C.position.copy(c1.set(p[0] - Math.sin(a) * .1, p[1] - .05 * (1 - Math.cos(a)), -p[2]).applyQuaternion(j.q).add(j.pos)); e1.set(head.e - .087 * w, a, 0, 'YXZ'); C.quaternion.copy(j.q).multiply(q1.setFromEuler(e1)); fov = 62 + j.burn * 3; world.cam.near = .1; if (j.burn > .3) { C.position.y += (Math.random() - .5) * .0015 * j.burn; }
   } else {
     world.cam.near = 1;
     if (film || view === 'orbit' || orbit.on || (view === 'pit')) {
@@ -93,7 +93,7 @@ function camera(dt) {
     }
     const floor = Math.max(world.height(C.position.x, C.position.z) + 1.6, trip.phase && Math.hypot(C.position.x, C.position.z) < (game.site.ship ? 130 : 1500) ? game.site.y + 1.5 : -99); if (C.position.y < floor) { C.position.y = floor; if (film || orbit.on || view === 'orbit') C.lookAt(j.pos); }
   }
-  if (game.shake > 0 || game.firing) { const s = game.shake * .5 + (game.firing ? .035 : 0); C.position.x += (Math.random() - .5) * s; C.position.y += (Math.random() - .5) * s; }
+  if (game.shake > 0 || game.firing) { const s = (game.shake * .5 + (game.firing ? .035 : 0)) * (game.inside ? .08 : 1); C.position.x += (Math.random() - .5) * s; C.position.y += (Math.random() - .5) * s; }
   if (Math.abs(C.fov - fov) > .05 || C.near !== C.userData.n) { C.fov += (fov - C.fov) * Math.min(1, 5 * dt); C.userData.n = C.near; C.updateProjectionMatrix(); }
 }
 

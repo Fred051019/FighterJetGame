@@ -257,14 +257,14 @@ export class World {
 
 // Landing-gear hinges in the PC version's axes (+Z forward): pivot, axis, angle when up, turn about the leg itself, shift when up
 const LEGS = {
-  F22: [[[0, -1.15, 4], [1, 0, 0], -95, 0, [0, .1, 0]], [[1.45, -1.3, -2.3], [0, 0, 1], 92, 0, [-.45, .25, 0]]],
-  F16: [[[0, -1.75, 2.1], [1, 0, 0], 95, 90, [0, .25, 0]], [[.75, -1.45, -.9], [1, 0, 0], -88, 90, [-.45, .35, 0]]],
-  F15: [[[0, -.75, 3.3], [1, 0, 0], -95, 0, [0, 0, 0]], [[1.25, -1.15, -1.7], [1, 0, 0], -92, 90, [-.35, .15, 0]]],
-  F35: [[[0, -.95, 3.8], [1, 0, 0], -95, 0, [0, .1, 0]], [[1.95, -.75, -1.6], [1, 0, 0], -88, 90, [-.1, .1, 0]]],
-  F18: [[[0, -1.05, 4.75], [1, 0, 0], -92, 0, [0, .1, 0]], [[1.35, -.95, -1.75], [1, 0, 0], 90, 90, [-.35, .15, 0]]],
+  F22: [[[0, -1.15, 4], [1, 0, 0], -92, 0, [0, .05, -1.05], .2], [[1.2, -1.6, -2.3], [0, 0, 1], 75, 0, [-1, .35, 0], .4]],
+  F16: [[[0, -1.75, 2.1], [1, 0, 0], 95, 90, [0, .25, 0]], [[.75, -1.45, -.9], [1, 0, 0], -127, 0, [-.65, .2, -1.5]]],
+  F15: [[[0, -.75, 3.3], [1, 0, 0], -95, 0, [0, 0, 0]], [[1.25, -1.15, -1.7], [1, 0, 0], -92, 90, [-.35, .15, -.6]]],
+  F35: [[[0, -.95, 3.8], [1, 0, 0], -95, 0, [0, .1, 0]], [[1.95, -.75, -1.6], [1, 0, 0], -88, 90, [-.1, .1, -.6]]],
+  F18: [[[0, -1.05, 4.75], [1, 0, 0], -92, 0, [0, .05, -.8], .2], [[1.35, -.95, -1.75], [1, 0, 0], 90, 90, [-.45, -.5, 0]]],
 };
 // room for the stowed wheels: highest point (nose, main) and outer side (main); anything beyond is cut so it cannot show through the skin
-const LEG_ROOM = { F22: [-.8, -.95, 1.75], F16: [-1.45, -1.25, .6], F15: [-.45, -.8, 1.6], F35: [-.62, -.5, 2.2], F18: [-.75, -.8, 1.4] };
+const LEG_ROOM = { F22: [-.8, -.55, 9], F16: [-1.45, -.8, .75], F15: [-.45, -.8, 1.6], F35: [-.62, -.5, 2.2], F18: [-.6, -.55, 1.4] };
 const HOOK = { F35: [0, -1.05, -4.6], F18: [0, -.95, -4.6] };
 export const NOZZLES = {
   F22: [[-.8, -1.02, -7.05, .5, .3], [.8, -1.02, -7.05, .5, .3]], F16: [[0, -1.1, -7.05, .46, .46]], F15: [[-.84, -.59, -8.15, .42, .42], [.84, -.59, -8.15, .42, .42]],
@@ -327,15 +327,15 @@ export class Craft {
         if (!piv[i]) {
           const h = hinge[i ? 1 : 0], s = i === 2 ? -1 : 1, o = new THREE.Group(), at = V(h[0][0] * s, h[0][1], -h[0][2]); o.position.copy(at);
           // mirrored handedness: a turn about (a,b,c) by w becomes a turn about (a,b,-c) by -w
-          const ax = V(h[1][0], h[1][1] * s, -h[1][2] * s); piv[i] = { o, at, ax, w: -h[2] * Math.PI / 180, turn: h[3] * s * Math.PI / 180, off: V(h[4][0] * s, h[4][1], -h[4][2]), n: i, clip: this.own ? [new THREE.Plane(), new THREE.Plane()] : null }; this.near.add(o); this.legs.push(piv[i]);
+          const ax = V(h[1][0], h[1][1] * s, -h[1][2] * s); piv[i] = { o, at, ax, w: -h[2] * Math.PI / 180, turn: h[3] * s * Math.PI / 180, off: V(h[4][0] * s, h[4][1], -h[4][2]), late: h[5] || 0, n: i, clip: this.own ? [new THREE.Plane(), new THREE.Plane()] : null }; this.near.add(o); this.legs.push(piv[i]);
         }
         const q = piv[i]; if (q.clip) { m.material = p.mat.clone(); m.material.clippingPlanes = q.clip; this.mats.push(m.material); } m.position.copy(q.at).negate(); q.o.add(m);
       } else if (p.kind === 1 && L[0] === 'd') {
-        if (!hung[i]) { const d = defs[i], o = new THREE.Group(); if (d.axis === 2) o.position.set(d.p[0], d.p[1], 0); else o.position.set(0, d.p[0], -d.p[1]); hung[i] = { o, axis: d.axis, a: d.a * Math.PI / 180, ajar: d.ajar, leg: d.leg }; this.near.add(o); this.doors.push(hung[i]); }
+        if (!hung[i]) { const d = defs[i], o = new THREE.Group(); if (d.axis === 2) o.position.set(d.p[0], d.p[1], 0); else o.position.set(0, d.p[0], -d.p[1]); hung[i] = { o, axis: d.axis, a: d.a * Math.PI / 180, ajar: d.ajar, leg: d.leg, at: o.position.clone(), slide: d.slide }; this.near.add(o); this.doors.push(hung[i]); }
         m.position.copy(hung[i].o.position).negate(); hung[i].o.add(m);
       } else if (L[0] === 'n') {      // F-22 thrust-vectoring flaps, hinged at their front edge
         const o = new THREE.Group(); o.position.set(0, i & 1 ? -1.5 : -.79, 6.25); m.position.copy(o.position).negate(); o.add(m); this.near.add(o); this.flaps.push({ o, low: i & 1, side: i & 2 ? -1 : 1 }); this.skin.push(m);
-      } else { this.near.add(m); if (p.kind === 1) { m.userData.gear = 1; this.shut.push(m); } if (p.kind === 4) { m.userData.gear = 0; this.shut.push(m); } if (p.kind === 5) this.pit.push(m); else if (p.kind !== 2) this.skin.push(m); else this.glass = m; }
+      } else { this.near.add(m); if (p.kind === 1) { m.userData.gear = L === 't' ? 2 : 1; this.shut.push(m); } if (p.kind === 4) { m.userData.gear = 0; this.shut.push(m); } if (p.kind === 5) this.pit.push(m); else if (p.kind !== 2) this.skin.push(m); else this.glass = m; }
     }
   }
   _bays() {
@@ -367,10 +367,10 @@ export class Craft {
   // going up: the shut doors open, the legs swing, then every door closes flush and is swapped for the closed skin
   setGear(k) {
     const ease = x => { x = Math.min(1, Math.max(0, x)); return x * x * (3 - 2 * x); }, leg = ease((.86 - k) / .54), shut = ease((.32 - k) / .3), open = ease((1 - k) / .12), up = k < .003;
-    for (const l of this.legs) { l.o.quaternion.setFromAxisAngle(l.ax, l.w * leg); if (l.turn) l.o.quaternion.multiply(tq.setFromAxisAngle(UP, -l.turn * Math.min(1, leg * 1.3))); l.o.position.copy(l.at).addScaledVector(l.off, leg); l.o.visible = k > .14;
+    for (const l of this.legs) { l.o.quaternion.setFromAxisAngle(l.ax, l.w * leg); if (l.turn) l.o.quaternion.multiply(tq.setFromAxisAngle(UP, -l.turn * Math.min(1, leg * 1.3))); l.o.position.copy(l.at).addScaledVector(l.off, l.late ? ease((leg - l.late) / (1 - l.late)) : leg); l.o.visible = k > .14;
       if (l.clip) { const c = LEG_ROOM[this.key], s = Math.sign(l.at.x); l.clip[0].set(DOWN, c[l.n ? 1 : 0]).applyMatrix4(this.g.matrixWorld); l.clip[1].set(tvv.set(-(s || 1), 0, 0), (l.n ? c[2] : 9) + (1 - leg) * 4).applyMatrix4(this.g.matrixWorld); } }
-    for (const d of this.doors) { const e = d.leg ? leg : d.ajar ? open * (1 - shut) : shut; if (d.axis === 2) d.o.rotation.z = d.a * e; else d.o.rotation.x = -d.a * e; d.o.visible = !up && !(d.leg && k < .14); }
-    for (const m of this.shut) m.visible = m.userData.gear ? !up : up;
+    for (const d of this.doors) { const e = d.leg ? leg : d.ajar ? open * (1 - shut) : shut; if (d.axis === 2) d.o.rotation.z = d.a * e; else d.o.rotation.x = -d.a * e; if (d.slide) d.o.position.set(d.at.x + d.slide[0] * shut, d.at.y + d.slide[1] * shut, d.at.z - d.slide[2] * shut); d.o.visible = !up && !(d.leg && k < .14); }
+    for (const m of this.shut) m.visible = m.userData.gear === 2 ? k >= .3 : m.userData.gear ? !up : up;
   }
   setStores(n, fresh) {
     const st = STATIONS[this.key]; if (!st) return;
