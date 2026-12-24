@@ -139,7 +139,7 @@ export class Pilot {
       if (d < 520 || (front < -.2 && d < 1500 && Math.random() < dt * .4)) { this.state = 'EXTEND'; this.t = rnd(3, 5.5); this.side = pick([-1, 1]); }
     }
     // two aircraft circling each other forever: leave and come back
-    this.circle = this.state === 'ATTACK' && d < 5000 && !this.locking ? (this.circle || 0) + dt : 0; if (this.circle > 14) { this.circle = 0; this.state = 'EXTEND'; this.t = rnd(5, 8); this.side = pick([-1, 1]); }
+    this.circle = this.state === 'ATTACK' && (d < 3000 ? front < .98 : d < 5000 && !this.locking) ? (this.circle || 0) + dt : 0; if (this.circle > 14) { this.circle = 0; this.state = 'EXTEND'; this.t = rnd(5, 8); this.side = pick([-1, 1]); }
     // stay out of the ground
     const agl = j.pos.y - G.world.height(j.pos.x + j.vd.x * 900, j.pos.z + j.vd.z * 900), low = Math.min(agl, j.pos.y - G.world.height(j.pos.x, j.pos.z)); goal.normalize();
     if (low < 420 + Math.max(0, -j.vd.y) * 1700) { goal.y = Math.max(goal.y, .55); goal.normalize(); gain = 3; limit = 1; }
