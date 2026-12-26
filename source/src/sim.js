@@ -1,19 +1,22 @@
-// Flight model, missiles, guns, enemy pilots. Ported from the PC version's rules (aircraft.py, objects.py).
+// Flight model (forces in newtons), missiles, guns, enemy pilots. Ported from the PC version (aircraft.py 4.4, objects.py).
 // Speeds are in knots; as on the PC an aircraft covers one metre per knot each second (jet.scale eases that near the ground).
 import * as THREE from 'three';
+import { atmosphere, liftDrag, engineThrust, G0, KNOT, RHO0, RAD } from './aero.js';
 
 export const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 export const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
 export const rnd = (a, b) => a + Math.random() * (b - a);
 export const pick = a => a[Math.random() * a.length | 0];
-const UP = V(0, 1, 0), t1 = V(), t2 = V(), t3 = V(), q1 = new THREE.Quaternion(), mat = new THREE.Matrix4();
+const UP = V(0, 1, 0), t1 = V(), t2 = V(), t3 = V(), q1 = new THREE.Quaternion(), mat = new THREE.Matrix4(), v1 = V(), v2 = V(), v3 = V(), LD = {};
 
+// Real airframe data (public figures): mass kg, wing m2, thrust N. lim = angle-of-attack limit of the flight computer, crit = stall angle.
+// Scales on the F-16 curves: lift, cd0, wave (transonic drag), ind (drag due to lift). vmax scales the 790-knot airframe limit.
 export const JETS = {
-  F22: { name: 'F-22 猛禽', role: '匿蹤空優', radar: 60000, sig: .62, srm: 2, lrm: 6, asm: 0, man: 1, pitch: 1, roll: 1, g: 10, dry: 1, wet: 1, top: 1, corner: 470, lift: 1.166, drag: .00225, ind: 4.1, ab: 14, abr: 12, tvc: 1, vref: 150, vrot: 160 },
-  F16: { name: 'F-16 戰隼', role: '輕型多用途', radar: 50000, sig: 1, srm: 2, lrm: 4, asm: 0, man: .94, pitch: .95, roll: 1.02, g: 9.3, dry: .93, wet: .95, top: .97, corner: 435, lift: .92, drag: .00235, ind: 4.55, ab: 12, abr: 11, vref: 146, vrot: 156 },
-  F15: { name: 'F-15E 打擊鷹', role: '重型空優', radar: 50000, sig: 1.12, srm: 4, lrm: 8, asm: 0, man: .88, pitch: .9, roll: .9, g: 9, dry: 1.05, wet: 1.08, top: 1.02, corner: 465, lift: 1.086, drag: .0026, ind: 4.95, ab: 13, abr: 12, vref: 148, vrot: 162 },
-  F35: { name: 'F-35C 閃電 II', role: '匿蹤艦載機', radar: 70000, sig: .48, srm: 2, lrm: 4, asm: 0, man: .92, pitch: .94, roll: .93, g: 9, dry: .98, wet: 1.02, top: .95, corner: 445, lift: 1.166, drag: .0023, ind: 4.15, ab: 12, abr: 12, vref: 142, vrot: 150 },
-  F18: { name: 'F/A-18E 超級大黃蜂', role: '艦載反艦', radar: 56000, sig: .92, srm: 2, lrm: 4, asm: 2, man: .98, pitch: 1.02, roll: .98, g: 8.2, dry: .96, wet: 1, top: .92, corner: 420, lift: 1.345, drag: .00255, ind: 4.35, ab: 13, abr: 11, vref: 138, vrot: 145 },
+  F22: { name: 'F-22 猛禽', role: '匿蹤空優', radar: 60000, sig: .62, srm: 2, lrm: 6, asm: 0, man: 1, pitch: 1, roll: 1, yaw: 1, g: 9, mass: 29410, wing: 78.04, dry: 232000, wet: 312000, lift: 1, cd0: .019, wave: .45, ind: 1.2, lim: 30, crit: 34, mach: 2.25, vmax: 1, ab: 14, abr: 12, tvc: 1, vref: 150, vrot: 160 },
+  F16: { name: 'F-16 戰隼', role: '輕型多用途', radar: 50000, sig: 1, srm: 2, lrm: 4, asm: 0, man: .94, pitch: .95, roll: 1.02, yaw: .91, g: 9, mass: 12020, wing: 27.87, dry: 76300, wet: 131200, lift: 1, cd0: .0195, wave: 1, ind: 1, lim: 25, crit: 29, mach: 2.05, vmax: 1, ab: 12, abr: 11, vref: 146, vrot: 156 },
+  F15: { name: 'F-15E 打擊鷹', role: '重型空優', radar: 50000, sig: 1.12, srm: 4, lrm: 8, asm: 0, man: .88, pitch: .9, roll: .9, yaw: .88, g: 9, mass: 20185, wing: 56.5, dry: 129800, wet: 211400, lift: .95, cd0: .02, wave: .65, ind: 1.05, lim: 26, crit: 30, mach: 2.5, vmax: 1, ab: 13, abr: 12, vref: 148, vrot: 162 },
+  F35: { name: 'F-35C 閃電 II', role: '匿蹤艦載機', radar: 70000, sig: .48, srm: 2, lrm: 4, asm: 0, man: .92, pitch: .94, roll: .93, yaw: .93, g: 7.5, mass: 21200, wing: 62.1, dry: 125000, wet: 191000, lift: 1.05, cd0: .02, wave: 1.25, ind: 1.35, lim: 28, crit: 32, mach: 1.6, vmax: .9, ab: 12, abr: 12, vref: 142, vrot: 150 },
+  F18: { name: 'F/A-18E 超級大黃蜂', role: '艦載反艦', radar: 56000, sig: .92, srm: 2, lrm: 4, asm: 2, man: .98, pitch: 1.02, roll: .98, yaw: .98, g: 7.5, mass: 21320, wing: 46.5, dry: 115600, wet: 195800, lift: 1.12, cd0: .021, wave: 1.25, ind: 1, lim: 30, crit: 34, mach: 1.6, vmax: .9, ab: 13, abr: 11, vref: 138, vrot: 145 },
 };
 export const BOMBERS = {
   B52: { name: 'B-52', speed: 310, hp: 220, range: 5200, bombs: 4, sig: 1.35, alt: [4200, 6100], dmg: 32, cm: 8 },
@@ -31,53 +34,72 @@ export class Body {
 export class Jet extends Body {
   constructor(key) {
     super(key); const c = this.c = JETS[key]; this.sig = c.sig; this.thr = .75; this.ab = false; this.fuel = c.ab; this.lock = 0; this.pr = this.rr = this.yr = 0; this.gf = 1; this.aoa = 0; this.black = 0; this.stam = 1; this.engine = 1;
-    this.max = { srm: c.srm, lrm: c.lrm, asm: c.asm, gun: 500, flare: 20, chaff: 16 }; this.n = { ...this.max }; this.cd = {}; this.gear = 0; this.burn = 0; this.tv = this.tr = 0;
+    this.max = { srm: c.srm, lrm: c.lrm, asm: c.asm, gun: 500, flare: 20, chaff: 16 }; this.n = { ...this.max }; this.cd = {}; this.gear = 0; this.burn = 0; this.tv = this.tr = 0; this.path = this.slip = this.brake = this.mach = this.ps = 0; this.trim = .5; this.auth = 1; this.lim = ''; this.stalled = false;
   }
   cooldown(dt) { for (const k in this.cd) this.cd[k] = Math.max(0, this.cd[k] - dt); }
   ready(k) { return !(this.cd[k] > 0); }
 
-  // pitch: +1 nose up, roll: +1 right wing down, yaw: +1 right
+  // ---- what the flight computer measures
+  air() { const A = atmosphere(this.pos.y), v = Math.max(0, this.speed) * KNOT; this.rho = A.rho; this.mach = v / A.a; this.qd = .5 * A.rho * v * v; }      // dynamic pressure q = 1/2 rho V^2
+  flow() { this.aoa = Math.atan2(-this.vd.dot(this.u), this.vd.dot(this.f)) / RAD; this.slip = Math.asin(clamp(this.vd.dot(this.r), -1, 1)); this.stalled = this.aoa > this.c.crit; }
+  // G that holds the present path (1 level, 0 at 90 degrees of bank), and the most the pilot and the airframe can take
+  limits() { const y = this.u.y - this.vd.y * this.u.dot(this.vd), l = Math.sqrt(Math.max(1e-9, 1 - this.u.dot(this.vd) ** 2)); return [y / l, 1 + (this.c.g - 1.8 + .8 * this.stam) * (.45 + .55 * this.auth), -3]; }
+  load(a) { liftDrag(this.c, a, this.mach, LD); return this.qd * this.c.wing * (LD.cl * Math.cos(a * RAD) + LD.cd * Math.sin(a * RAD)) / (this.c.mass * G0); }
+  // angle of attack that gives a load factor; this.short = the wing cannot make that much
+  alphaFor(n) {
+    let lo = -12, hi = this.c.lim, l = this.load(lo) - n, h = this.load(hi) - n; this.short = h <= 0 || l >= 0; if (h <= 0) return hi; if (l >= 0) return lo; let a = lo;
+    for (let i = 0; i < 7; i++) { a = lo - l * (hi - lo) / (h - l); const e = this.load(a) - n; if (Math.abs(e) < .004) break; if (e < 0) { lo = a; l = e; h *= .6; } else { hi = a; h = e; l *= .6; } } return a;
+  }
+  stickFor(n) { const [hold, hi, lo] = this.limits(), d = n - hold; return clamp(d >= 0 ? d / Math.max(.5, hi - hold) : d / Math.max(.5, hold - lo), -1, 1); }
+  margin() { this.air(); liftDrag(this.c, this.c.lim, this.mach, LD); return Math.sqrt(this.qd * this.c.wing * LD.cl / (this.c.mass * G0)); }      // speed divided by the 1 G stalling speed
+  // tightest turn available right now, rad/s: omega = g sqrt(n^2 - 1) / V
+  best() { this.air(); const n = Math.max(1.02, Math.min(this.limits()[1], this.load(this.c.lim))); this.nmax = n; return G0 * Math.sqrt(n * n - 1) / Math.max(30, this.speed * KNOT); }
+
+  // Fly-by-wire. pitch: +1 nose up, roll: +1 right wing down, yaw: +1 right. The stick asks for G: centred holds the path, full back
+  // asks for the most that wing (slow: angle-of-attack limit), airframe (fast: G limit) and pilot allow.
   control(pitch, roll, yaw, dt) {
-    const c = this.c, k = Math.max(100, this.speed), mps = Math.max(55, k * .5144), auth0 = Math.max(.18, (.38 + .62 * this.stam) * (1 - .78 * this.black));
-    let a = (.68 + .34 * Math.exp(-(((k - c.corner) / Math.max(120, c.corner * .42)) ** 2))) * clamp((1420 - k) / 460, .58, 1) * clamp(k / Math.max(180, c.corner * .62), .42, 1);
-    if (this.ab) a *= 1.2; if (c.tvc) a = Math.max(a, .8);
-    const cap = Math.max(.035, (c.g - 1) * 9.81 / mps) * Math.max(.78, a) * (this.ab ? 1.12 : 1) * (c.tvc && k < 600 ? 1.35 + (this.pilot ? 0 : .6 * clamp((600 - k) / 250, 0, 1) * Math.max(this.thr, this.burn)) : 1), down = .5 * cap;
-    const p = clamp(pitch * .7 * c.pitch * a * auth0 * c.man * 1.7, -down, cap), r = roll * 1.72 * c.roll * Math.max(.46, 1 / (1 + k / 1350)) * auth0 * c.man * a * (this.ab ? 1.15 : 1) * (this.aoa > 15 ? .7 : 1), y = yaw * .32 * a * auth0 / (1 + k / 850);
-    if (c.tvc) { const f = clamp(1.25 - k / 1100, .3, 1) * .35, e = Math.min(1, 9 * dt); this.tv += (clamp(pitch, -1, 1) * f - this.tv) * e; this.tr += (clamp(roll, -1, 1) * f * .35 - this.tr) * e; }      // nozzles: 20 degrees up or down
-    this.pr += (p - this.pr) * Math.min(1, 6 * dt); this.rr += (r - this.rr) * Math.min(1, 7 * dt); this.yr += (y - this.yr) * Math.min(1, 4 * dt);
-    const w = t1.set(this.pr * dt, -this.yr * dt, -this.rr * dt), l = w.length();
-    if (l > 1e-7) { q1.setFromAxisAngle(w.divideScalar(l), l); this.q.multiply(q1).normalize(); this.axes(); }
+    const c = this.c; this.auth = Math.max(.18, (.38 + .62 * this.stam) * (1 - .78 * this.black)); this.air(); const A = this.auth * c.man, grip = clamp(this.qd / 9300, .06, 1), post = !!(c.tvc && this.post), slow = clamp((26000 - this.qd) / 20000, 0, 1);
+    let tv = 0; if (c.tvc) { tv = slow * Math.min(1.3, .25 + .75 * this.thr + (this.ab ? .32 : 0)) * (post ? 1 : .35); const e = Math.min(1, (post ? 18 : 6.5) * dt), f = .35 * Math.min(1, tv); this.tv += (clamp(pitch, -1, 1) * f - this.tv) * e; this.tr += (clamp(roll, -1, 1) * f * .35 - this.tr) * e; }      // nozzles: 20 degrees up or down
+    const [hold, hi, lo] = this.limits(); let a = this.alphaFor(hold + pitch * (pitch >= 0 ? hi - hold : hold - lo)); const short = this.short; if (post && pitch > .35 && short) a = c.lim + ((this.ab ? 64 : 56) - c.lim) * (pitch - .35) / .65 * slow;      // vectored thrust holds the nose past the stall: it points, it does not turn tighter
+    this.lim = this.stalled ? 'STALL' : pitch > .3 && short ? 'AOA' : pitch > .9 ? 'G' : '';
+    const wild = this.stalled && !post, cap = .95 * c.pitch * A * Math.max(grip, .85 * Math.min(1, tv)) * (wild ? .55 : 1), p = clamp(this.path + (3 + 1.2 * Math.min(1, tv)) * (a - this.aoa) * RAD, -(wild ? Math.max(cap, .45) : cap), cap);      // a stalled nose falls through by itself
+    let r = roll * 2.05 * c.roll * A * Math.max(.3, grip) * clamp(1 - (Math.abs(this.aoa) - 12) / 34, .3, 1); if (wild) { this.rock = (this.rock || 0) + dt; r += .45 * Math.sin(this.rock * 3.1); }
+    const y = yaw * .32 * c.yaw * A * grip + 2.4 * this.slip * Math.max(.15, grip);      // the fin turns the nose into the airflow
+    this.pr += (p - this.pr) * Math.min(1, (8.5 + 3 * Math.min(1, tv)) * dt); this.rr += (r - this.rr) * Math.min(1, 6 * (.4 + .6 * grip) * dt); this.yr += (y - this.yr) * Math.min(1, 4 * (.4 + .6 * grip) * dt);
+    q1.copy(this.q).invert(); t1.copy(this.aoa < 60 ? this.vd : this.f).applyQuaternion(q1).multiplyScalar(this.rr * dt); t1.x += this.pr * dt; t1.y -= this.yr * dt; const l = t1.length();      // roll about the flight path, so that rolling does not turn into sideslip
+    if (l > 1e-7) { q1.setFromAxisAngle(t1.divideScalar(l), l); this.q.multiply(q1).normalize(); this.axes(); }
   }
-  // bank and pull so that the nose turns by the wanted rates (rad/s): right (level), up
-  turn(right, up, dt, limit = 1) {
-    const lvl = t2.crossVectors(this.f, UP); if (lvl.lengthSq() < .01) lvl.copy(this.r); lvl.normalize(); const top = t3.crossVectors(lvl, this.f);
-    const want = Math.atan2(right, Math.max(up, -.8 * Math.abs(right)) + .07), bank = Math.atan2(-this.r.dot(top), this.r.dot(lvl)); let e = want - bank; e = Math.atan2(Math.sin(e), Math.cos(e));
-    const pull = right * this.u.dot(lvl) + up * this.u.dot(top), cap = .7 * 1.7 * this.c.pitch * this.c.man * .9;
-    this.control(clamp(pull / cap * 1.1, -limit, limit), clamp(e * 2.1, -1, 1), clamp((right * this.r.dot(lvl) + up * this.r.dot(top)) * 1.5, -.6, .6), dt); this.bank = bank;
+  // Bank to turn: the wanted turn needs a sideways pull of V * omega, plus the 1 G that holds the aircraft up. `want` = turn rate vector (rad/s, square to the path).
+  pullTo(want, dt, most) {
+    const p = want.multiplyScalar(this.speed * KNOT / G0); p.y += 1; p.addScaledVector(this.vd, -p.dot(this.vd)); const e = Math.atan2(p.dot(this.r), p.dot(this.u)), k = Math.max(0, Math.cos(e)); this.bank = e;
+    this.control(clamp(this.stickFor(Math.min(p.length(), most) * k * k), -.35, 1), clamp(e * 1.6, -1, 1), 0, dt);
   }
+  // rates in rad/s: right (level), up
+  turn(right, up, dt) { const lvl = t2.crossVectors(this.vd, UP); if (lvl.lengthSq() < .01) lvl.copy(this.r); lvl.normalize(); t3.crossVectors(lvl, this.vd); this.pullTo(t1.set(0, 0, 0).addScaledVector(lvl, right).addScaledVector(t3, up), dt, 20); }
   steer(dir, gain, dt, limit = 1) {
-    const lvl = t2.crossVectors(this.f, UP).normalize(), a = dir.dot(this.f), x = dir.dot(lvl), y = dir.dot(t3.crossVectors(lvl, this.f)), m = Math.hypot(x, y), ang = Math.atan2(m, a), k = m > 1e-5 ? ang / m * gain : 0;
-    this.turn(m < .02 && a < 0 ? gain * 3 : x * k, y * k, dt, limit);
+    const m = this.margin(); if (m < 1.9 && dir.y > .45 * (m - 1.2)) { dir.y = .45 * (m - 1.2); dir.normalize(); } if (m < 1.9) { this.abCmd = true; this.thr = 1; }      // too slow to climb or pull hard: lower the nose first
+    const a = clamp(dir.dot(this.f), -1, 1), w = t1.copy(dir).addScaledVector(this.f, -a), l = w.length(); if (l < 1e-4) w.copy(this.r); else w.divideScalar(l);
+    this.pullTo(w.multiplyScalar(Math.min(gain * .75 * Math.acos(a), .62)), dt, 1 + (this.c.g - 1) * limit);
   }
+  // Point-mass flight: thrust, drag, lift and gravity in newtons, added as vectors and divided by mass.
   physics(dt) {
     const c = this.c;
     if (this.abCmd && this.fuel > 0 && !(this.lock > 0)) { this.ab = true; this.fuel -= dt; if (this.fuel <= 0) { this.abCmd = false; this.lock = 5; } }
     else { this.ab = false; this.lock = Math.max(0, this.lock - dt); this.fuel = Math.min(c.ab, this.fuel + dt * c.ab / c.abr); }
-    this.burn += ((this.ab ? 1 : 0) - this.burn) * Math.min(1, 5 * dt);
-    const rho = clamp(Math.exp(-Math.max(0, this.pos.y) / 8500), .42, 1), thr = this.ab ? 1 : this.thr, k = this.speed, mps = Math.max(1, Math.max(100, k) * .5144), tr = clamp((k - 700) / 380, 0, 1);
-    let acc = (thr * (this.ab ? 3300 * c.wet : 1250 * c.dry) * (.74 + .26 * rho) * this.engine - c.drag * (1 + .85 * tr * tr) * k * k) * .18; if (this.ab) acc += 46;
-    this.speed = clamp(this.speed + acc * dt, 100, (this.ab ? 1500 : 920) * c.top);
-    const old = t3.copy(this.vd), ang = Math.acos(clamp(old.dot(this.f), -1, 1)); let gl = Math.max(.03, (c.g - 1) * 9.81 / mps) * Math.max(.44, c.lift * (.58 + .44 * Math.exp(-(((k - c.corner) / Math.max(130, c.corner * .46)) ** 2))) * (.72 + .28 * rho));
-    if (this.ab) gl *= 1.15; if (c.tvc && k < 600) gl *= 1.4;
-    const step = Math.min(gl, ang * (3.65 + .7 * c.lift)) * dt; if (ang > 1e-5) { const w = Math.min(1, step / ang), s = Math.sin(ang) || 1; this.vd.multiplyScalar(Math.sin((1 - w) * ang) / s).addScaledVector(this.f, Math.sin(w * ang) / s).normalize(); }
-    const rest = Math.acos(clamp(this.vd.dot(this.f), -1, 1)); this.aoa = rest * 57.3;
-    const gf = 1 + clamp(t1.copy(this.vd).sub(old).multiplyScalar(mps / Math.max(dt, 1e-4)).dot(this.u) / 9.81, -4, c.g); this.gf += (gf - this.gf) * Math.min(1, 9 * dt);
-    if (this.gf > 5.5) this.stam -= (this.gf - 5.5) / 4.5 * .16 * dt; else if (this.gf < 4) this.stam += .13 * dt; this.stam = clamp(this.stam, 0, 1);
-    this.black = clamp(this.black + (this.gf > 8.4 ? (this.gf - 8.4) * .22 : this.stam < .18 && this.gf > 5 ? .22 : -.34) * dt, 0, 1);
-    const drag = Math.max(0, Math.abs(this.gf) - 1) ** 1.55 * c.ind * (this.ab ? .88 : 1) + Math.sin(rest) ** 2 * (72 + .074 * k) * .62 + tr * tr * 35 + (k > 1120 ? ((k - 1120) / 180) ** 2 * 24 : 0);
-    this.speed = Math.max(100, this.speed - drag * dt - this.vd.y * 14.7 * dt);
+    this.burn += ((this.ab ? 1 : 0) - this.burn) * Math.min(1, 5 * dt); this.air(); this.flow();
+    const h = this.pos.y, qS = this.qd * c.wing, vel = v1.copy(this.vd).multiplyScalar(this.speed * KNOT); liftDrag(c, this.aoa, this.mach, LD); this.brake += ((this.thr < .04 && !this.ab ? 1 : 0) - this.brake) * Math.min(1, 2.5 * dt);      // speed brakes open at idle
+    const D = qS * (LD.cd + .055 * this.brake), L = qS * LD.cl; let T = engineThrust(c, this.thr, this.ab, this.mach, h) * this.engine; if (T > 0) T *= clamp(1 - Math.max((this.speed * Math.sqrt(this.rho / RHO0) - 790 * c.vmax) / 20, (this.mach - c.mach + .03) / .06), 0, 1);      // never-exceed limits: pressure low down, heat high up
+    const ld = v2.copy(this.u).addScaledVector(this.vd, -this.u.dot(this.vd)).normalize(), F = v3.set(0, 0, 0).addScaledVector(this.f, T).addScaledVector(this.vd, -D).addScaledVector(ld, L).addScaledVector(this.r, -qS * 1.1 * Math.sin(this.slip)).divideScalar(c.mass);
+    const gf = F.dot(this.u) / G0; this.gf += (gf - this.gf) * Math.min(1, 12 * dt); F.y -= G0;      // the G meter reads every force except gravity
+    vel.addScaledVector(F, dt); const v = Math.max(1, vel.length()); this.path = F.dot(ld) / v; if (v > 10) this.vd.copy(vel).divideScalar(v); this.speed = Math.max(20, v / KNOT); this.flow();
+    const i = engineThrust(c, 0, false, this.mach, h), m = engineThrust(c, 1, false, this.mach, h); this.trim = clamp((D - i) / Math.max(1, m - i), 0, 1); this.ps = (T - D) * v / (c.mass * G0);      // specific excess power, m/s: energy gained or lost
+    const g = this.gf; if (g > 5.5) this.stam -= (g - 5.5) / 4.5 * .2 * dt; else if (g > -.5 && g <= 4) this.stam += .13 * dt; this.stam = clamp(this.stam, 0, 1);
+    this.black = clamp(this.black + (g > 8.2 ? (g - 8.2) * .24 : this.stam < .18 && g > 5 ? .22 : -.34) * dt, 0, 1);
     this.pos.addScaledVector(this.vd, this.speed * this.scale * dt);
   }
+  roll0() { const c = this.c; this.air(); liftDrag(c, 0, this.mach, LD); return (engineThrust(c, this.thr, this.abCmd && this.fuel > 0, this.mach, this.pos.y) - this.qd * c.wing * LD.cd) / c.mass - .02 * G0; }      // take-off run, m/s2
+  // height needed to pull out of the present dive, in metres of game world
+  pullOut(n) { if (this.vd.y >= 0) return 0; const v = this.speed; return v * v * KNOT / (G0 * Math.max(.6, n - 1)) * (1 - Math.sqrt(Math.max(0, 1 - this.vd.y ** 2))) * this.scale + 1.2 * -this.vd.y * v * this.scale; }
 }
 
 const SPEC = {      // speed, top, boost, sustain, boost s, motor s, life, damage, fuse, turn, terminal turn, range, coast drag, turn loss, terminal range
@@ -136,16 +158,16 @@ export class Pilot {
       const gap = V().copy(a.pos).addScaledVector(a.vd, -this.slot[1]).sub(j.pos).dot(a.vd); goal = g.sub(j.pos); sp = clamp(a.speed + gap * .25, 260, 640); gain = .9; j.abCmd = false;
     } else {
       this.think -= dt; if (!this.aim || this.think <= 0) { this.think = rnd(.1, .22); const lead = Math.min(2.4, d / 1200) * rnd(.35, .7); this.aim = V().copy(P.pos).addScaledVector(P.vd, P.speed * P.scale * lead).add(t1.set(rnd(-24, 24), rnd(-24, 24), rnd(-24, 24))); }
-      goal = this.aim.clone().sub(j.pos); if (!seen) { this.ring = (this.ring ?? rnd(0, 6.28)) + dt * .06; goal = V(G.base.x + Math.sin(this.ring) * 7000, 3200, G.base.z + Math.cos(this.ring) * 7000).sub(j.pos); } sp = clamp(P.speed + (d > 5000 ? 140 : d > 1800 ? 40 : -20) + this.bias, 360, 720); j.abCmd = d > 9000 || (front < .2 && d < 4000);
+      if (d < 2600) limit = .85; goal = this.aim.clone().sub(j.pos); if (!seen) { this.ring = (this.ring ?? rnd(0, 6.28)) + dt * .06; goal = V(G.base.x + Math.sin(this.ring) * 7000, 3200, G.base.z + Math.cos(this.ring) * 7000).sub(j.pos); } sp = clamp(P.speed + (d > 5000 ? 140 : d > 1800 ? 40 : -20) + this.bias, 360, 720); j.abCmd = d > 9000 || (front < .2 && d < 4000);
       if (d < 520 || (front < -.2 && d < 1500 && Math.random() < dt * .4)) { this.state = 'EXTEND'; this.t = rnd(3, 5.5); this.side = pick([-1, 1]); }
     }
     // two aircraft circling each other forever: leave and come back
     this.circle = this.state === 'ATTACK' && (d < 3000 ? front < .98 : d < 5000 && !this.locking) ? (this.circle || 0) + dt : 0; if (this.circle > 14) { this.circle = 0; this.state = 'EXTEND'; this.t = rnd(5, 8); this.side = pick([-1, 1]); }
     // stay out of the ground
     const agl = j.pos.y - G.world.height(j.pos.x + j.vd.x * 900, j.pos.z + j.vd.z * 900), low = Math.min(agl, j.pos.y - G.world.height(j.pos.x, j.pos.z)); goal.normalize();
-    if (low < 420 + Math.max(0, -j.vd.y) * 1700) { goal.y = Math.max(goal.y, .55); goal.normalize(); gain = 3; limit = 1; }
+    if (low < 420 + Math.max(0, -j.vd.y) * 900 || low - j.pullOut(4.5) < 500) { goal.y = Math.max(goal.y, .55); goal.normalize(); gain = 3; limit = 1; }
     if (j.pos.y > 10500) goal.y = Math.min(goal.y, -.1);
-    j.thr = clamp((sp - j.speed) / 120 + .5, .15, 1); if (j.speed > sp + 60) j.abCmd = false;
+    j.thr = clamp(j.trim + (sp - j.speed) * .0035, .12, 1); if (j.speed > sp + 60) j.abCmd = false; else if (sp - j.speed > 130) j.abCmd = true;
     j.steer(goal.normalize(), gain, dt, limit); j.physics(dt); j.pos.y = Math.max(j.pos.y, G.world.height(j.pos.x, j.pos.z) + 25);
     // weapons
     const sig = P.sig * (P.ab ? 1.18 : 1), ir = d < 4200 && front > .86, rad = d < 13500 * Math.min(1.1, .55 + sig * .5) && front > .8; this.locking = false;

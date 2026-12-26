@@ -75,7 +75,7 @@ export class Trip {
   skip() { if (this.phase === 'TRANSIT') { this.s = Math.max(this.s, this.track.len - 900); this.v = 130; } else if (this.phase === 'IN' || this.phase === 'OUT') this.s = Math.max(this.s, this.track.len - 12); else if (this.phase === 'REARM') this.t = Math.max(this.t, this.total - .8); else return; this.G.cut = .35; }
 
   pose(x, n, y, chi, pitch, bank, dt) {
-    const j = this.G.player; j.pos.set(x, y, -n); const e = new THREE.Euler(pitch, -chi, -bank, 'YXZ'); j.q.setFromEuler(e); j.axes(); const f = dir(chi); j.vd.set(f[0] * Math.cos(this.gam || 0), Math.sin(this.gam || 0), -f[1] * Math.cos(this.gam || 0)); j.speed = Math.max(0, this.v / KN); j.scale = KN; j.gf = 1; j.aoa = 0; j.black = 0; j.pr = j.rr = j.yr = 0; j.tr = 0; j.tv = this.phase === 'LINE' ? Math.sin(this.t * 4) * .3 * smooth(2 - this.t) : 0;
+    const j = this.G.player; j.pos.set(x, y, -n); const e = new THREE.Euler(pitch, -chi, -bank, 'YXZ'); j.q.setFromEuler(e); j.axes(); const f = dir(chi); j.vd.set(f[0] * Math.cos(this.gam || 0), Math.sin(this.gam || 0), -f[1] * Math.cos(this.gam || 0)); j.speed = Math.max(0, this.v / KN); j.scale = KN; j.gf = 1; j.aoa = 0; j.black = 0; j.pr = j.rr = j.yr = j.path = 0; j.lim = ''; j.stalled = false; j.tr = 0; j.tv = this.phase === 'LINE' ? Math.sin(this.t * 4) * .3 * smooth(2 - this.t) : 0;
   }
   update(dt) {
     if (!this.phase) return false; const G = this.G, j = G.player, S = this.site; this.t += dt; const f = dir(S.chi);
@@ -108,15 +108,15 @@ export class Trip {
   ready() { const S = this.site, j = this.G.player; this.s = 0; this.v = 0; this.gam = 0; this.nose = 0; this.set('READY'); this.G.setThrottle(0); j.thr = 0; this.pose(S.launch[0], S.launch[1], S.y + 3, S.launchChi, 0, 0, 0); j.gear = 1; }
   _ready(dt) {
     const S = this.site, G = this.G, j = G.player, go = j.thr >= .85 || j.abCmd, vr = j.c.vrot * KN; if (S.ship) { if (go && !this.fired) { this.wait = (this.wait || 0) + dt; if (this.wait > .8) { this.fired = true; G.audio.play('burner_light', 1); G.say('彈射！'); } } else if (!this.fired) this.wait = 0; }
-    if (S.ship ? this.fired : j.thr > .05 || this.v > 0) this.v += (S.ship ? vr * vr * 1.12 / (2 * S.run) : 13.5 * Math.max(0, (j.abCmd ? 1.15 : j.thr) - .04) - (j.thr < .05 ? 3 : 0)) * dt; this.v = Math.max(0, this.v); this.s += this.v * dt;
+    if (S.ship ? this.fired : j.thr > .05 || this.v > 0) this.v += (S.ship ? vr * vr * 1.12 / (2 * S.run) : j.roll0()) * dt; this.v = Math.max(0, this.v); this.s += this.v * dt;
     if (this.v > vr * .94) this.nose = clamp(this.nose + (G.input.y > .1 || this.v > vr * 1.12 || (S.ship && this.s > S.run - 12) ? .16 : -.1) * dt, 0, .2);
     const f = dir(S.launchChi); this.pose(S.launch[0] + f[0] * this.s, S.launch[1] + f[1] * this.s, S.y + 3, S.launchChi, this.nose, 0, dt); j.burn += ((go ? 1 : 0) - j.burn) * Math.min(1, 4 * dt);
     if (!S.ship && this.s > 1240 - S.launch[1] + 120) { G.playerDown('衝出跑道'); return true; }
-    if ((this.nose > .1 && this.v >= vr * 1.02) || (S.ship && this.s > S.run + 3)) { this.fired = false; this.wait = 0; j.vd.copy(j.f); j.vd.y = .12; j.vd.normalize(); j.speed = this.v / KN; j.scale = KN; this.set(null); G.airborne(); } return true;
+    if ((this.nose > .1 && this.v >= vr * 1.02) || (S.ship && this.s > S.run + 3)) { this.fired = false; this.wait = 0; j.vd.set(j.f.x, .035, j.f.z).normalize(); j.speed = this.v / KN; j.scale = KN; j.path = 0; this.set(null); G.airborne(); } return true;
   }
   _takeoff(dt) {
     const S = this.site, G = this.G, j = G.player, vr = j.c.vrot * KN, f = dir(S.launchChi); j.burn += (1 - j.burn) * Math.min(1, 4 * dt); const air = this.air || 0;
-    this.v += (S.ship && this.s < S.run ? vr * vr * 1.1 / (2 * S.run) : air ? 7 : 13.5) * dt; this.s += this.v * dt; if (!this.air && (S.ship ? this.s > S.run : this.v > vr * 1.05)) { this.air = 1e-3; this.alt = 0; this.gam = 0; }
+    this.v += (S.ship && this.s < S.run ? vr * vr * 1.1 / (2 * S.run) : air ? 7 : (j.thr = 1, j.abCmd = true, j.roll0())) * dt; this.s += this.v * dt; if (!this.air && (S.ship ? this.s > S.run : this.v > vr * 1.05)) { this.air = 1e-3; this.alt = 0; this.gam = 0; }
     const rot = S.ship ? smooth((this.s - S.run + 6) / 60) : smooth((this.v / vr - .93) / .16); if (this.air) { this.air += dt; this.gam += ((S.ship ? .13 : .16) - this.gam) * Math.min(1, dt * .9); this.alt += this.v * Math.sin(this.gam) * dt; if (S.ship && this.air < 1.2) this.alt -= 1.2 * dt; } else this.gam = 0;
     this.pose(S.launch[0] + f[0] * this.s, S.launch[1] + f[1] * this.s, S.y + 3 + (this.alt || 0), S.launchChi, rot * .19, 0, dt); if (this.alt > 170) { this.air = 0; this.alt = 0; j.speed = Math.max(260, j.speed); j.scale = this.v / j.speed; this.G.setThrottle(1); this.set(null); G.airborne(); }
   }

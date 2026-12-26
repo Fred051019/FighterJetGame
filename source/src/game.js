@@ -104,9 +104,15 @@ export class Game {
     this.targets(dt); this.enemies(dt); this.shots(dt); this.waves(dt); this.draw(dt);
   }
   fly(dt) {
-    const j = this.player, I = this.input, S = this.site, guide = this.trip.phase === 'GUIDE', g = this.trip.g, near = guide && g.along < 6500 && g.along > -1200 && Math.abs(g.side) < 2500, wmax = Math.max(.05, (j.c.g - 1) * 9.81 / Math.max(60, j.speed * .5144)) * .85;
-    if (I.expert) j.control(I.y, I.x, 0, dt); else { const lim = near ? .22 : 1.15, gam = I.y * lim - (near ? .0 : 0), e = clamp((Math.asin(clamp(j.f.y, -1, 1)) - gam) * -1.6, -wmax * .7, wmax), w = I.x * Math.min(near ? .16 : .55, wmax); j.turn(w, e, dt); }
-    const agl = j.pos.y - this.world.height(j.pos.x, j.pos.z); if (near) { const want = clamp(105 + I.thr * 300, 105, 420) + (I.ab ? 60 : 0); const o = j.speed; j.physics(dt); j.speed = o + clamp(want - o, -32 * dt, 14 * dt); } else j.physics(dt);
+    const j = this.player, I = this.input, S = this.site, guide = this.trip.phase === 'GUIDE', g = this.trip.g, near = guide && g.along < 6500 && g.along > -1200 && Math.abs(g.side) < 2500, agl = j.pos.y - this.world.height(j.pos.x, j.pos.z);
+    j.post = j.c.tvc && j.ab && Math.hypot(I.x, I.y) > .95 && !near && agl > 700;      // F-22: full stick with the afterburner lets the nozzles hold the nose past the stall
+    if (I.expert) j.control(I.y, I.x, 0, dt); else {
+      const m = j.margin(), lim = near ? .22 : 1.15; let wmax = j.best() * (near ? 1 : clamp((m - 1.1) / .8, .25, 1)), gam = I.y * lim; if (m < 1.7 && !near) gam = Math.min(gam, .5 * (m - 1.15));      // assisted flying keeps some speed in hand: no climb or pull that would stall
+      // like the F-16's automatic ground collision avoidance: look along the path, pull up in time
+      const p = j.pos, D = Math.hypot(j.vd.x, j.vd.z) || 1, v = j.speed * j.scale, drop = j.pullOut(Math.max(2, Math.min(5, j.nmax))); let low = agl - drop, need = -9; const gap = clamp(agl * .7, 15, 110); for (const s of guide ? [] : [1.5, 3, 5, 8]) { const h = this.world.height(p.x + j.vd.x * v * s, p.z + j.vd.z * v * s); if (s < 4) low = Math.min(low, p.y - h - drop); need = Math.max(need, (h + gap - p.y) / (v * D * s)); }
+      const save = !guide && ((low < gap && j.vd.y < -.01) || need > Math.max(0, j.vd.y) + .02); if (save) { gam = Math.max(gam, Math.atan(Math.max(.1, need)) + .06); if (m < 1.7) gam = Math.min(gam, Math.max(.03, .6 * (m - 1.1))); wmax = j.best(); } else if (need > -.15 && !guide) gam = Math.max(gam, need - .1);
+      const e = clamp((gam - Math.asin(clamp(j.vd.y, -1, 1))) * (save ? 3 : 1.6), -.5 * wmax, wmax), w = I.x * Math.min(near ? .16 : .62, wmax) * (save ? .15 : 1); this.auto = save && j.vd.y < .3; j.turn(w, e, dt); }
+    if (near) { const want = clamp(105 + I.thr * 300, 105, 420) + (I.ab ? 60 : 0), o = j.speed; j.physics(dt); j.speed = o + clamp(want - o, -20 * dt, 10 * dt); } else j.physics(dt);
     j.scale += ((near && g.along < 5200 ? .5144 : j.pos.y - S.y < 220 && Math.hypot(j.pos.x, j.pos.z) < 5000 && j.speed < 330 ? .5144 : 1) - j.scale) * Math.min(1, dt * .45);
     if (j.pos.y > 12500) { j.pos.y = 12500; j.vd.y = Math.min(0, j.vd.y); }
     // the ground, the deck, the runway
@@ -117,7 +123,7 @@ export class Game {
     }
     if (S.ship) { const [lx, lz] = S.lane(p); if (p.y < 19.5 && Math.abs(p.x) < 34 && -p.z > -124 && -p.z < 208) return this.playerDown('撞上航母'); }
     if (p.y - (j.gear > .5 ? 2.6 : 1) < this.world.height(p.x, p.z)) return this.playerDown(this.world.ocean ? '墜入海面' : '撞上地面');
-    this.pull = !guide && j.vd.y < -.02 && agl / (-j.vd.y * j.speed * j.scale) < 4.2;
+    this.pull = !guide && j.vd.y < -.02 && agl - j.pullOut(Math.min(6, j.nmax || 5)) < Math.max(60, -j.vd.y * j.speed * 1.1);
   }
   soft(lim) { const j = this.player; return -j.vd.y * j.speed * j.scale < lim && Math.abs(j.r.y) < .3 && j.speed < 215; }
   lowAmmo() { const j = this.player, L = []; if (this.trip.phase) return; for (const [k, n] of [['srm', 'AIM-9X'], ['lrm', 'AIM-120'], ['asm', 'AGM-84']]) if (j.max[k] && j.n[k] < j.max[k] && j.n[k] <= (k === 'asm' ? 0 : 1)) L.push(`${n} ${j.n[k] ? '剩 1 枚' : '用完'}`); this.low = L.join('、'); if (this.low && this.low !== this.lowTold) { this.lowTold = this.low; this.say(this.low + '，可按「返航」補彈', true); } }

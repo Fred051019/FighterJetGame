@@ -1,13 +1,13 @@
 // Head-up display: one 2-D canvas over the scene.
 import { V, clamp } from './sim.js';
 const G = '#8dffb9', A = '#ffc65c', R = '#ff6257', DIM = 'rgba(170,255,205,.82)';
-const p = V(), F = 'system-ui, "PingFang TC", "Noto Sans TC", "Microsoft JhengHei", sans-serif';
+const p = V(), F = 'B612, system-ui, "PingFang TC", "Noto Sans TC", "Microsoft JhengHei", sans-serif';
 export class Hud {
   constructor(c) { this.c = c; this.x = c.getContext('2d'); }
   resize(w, h, safe) { this.w = w; this.h = h; this.safe = safe; const d = Math.min(2, devicePixelRatio || 1); this.c.width = w * d; this.c.height = h * d; this.x.setTransform(d, 0, 0, d, 0, 0); }
   clear() { this.x.clearRect(0, 0, this.w, this.h); }
   spot(v, cam) { p.copy(v).project(cam); return { x: (p.x * .5 + .5) * this.w, y: (.5 - p.y * .5) * this.h, back: p.z > 1 }; }
-  text(s, x, y, size = 13, col = G, al = 'center', w = 600) { const c = this.x; c.font = `${w} ${size}px ${F}`; c.textAlign = al; c.textBaseline = 'middle'; const lw = c.lineWidth, ss = c.strokeStyle; c.lineJoin = 'round'; c.lineWidth = 3; c.strokeStyle = 'rgba(4,12,18,.5)'; c.strokeText(s, x, y); c.fillStyle = col; c.fillText(s, x, y); c.lineWidth = lw; c.strokeStyle = ss; }
+  text(s, x, y, size = 13, col = G, al = 'center', w = 700) { const c = this.x; c.font = `${w} ${size}px ${F}`; c.textAlign = al; c.textBaseline = 'middle'; const lw = c.lineWidth, ss = c.strokeStyle; c.lineJoin = 'round'; c.lineWidth = 2.4; c.strokeStyle = 'rgba(4,12,18,.45)'; c.strokeText(s, x, y); c.fillStyle = col; c.fillText(s, x, y); c.lineWidth = lw; c.strokeStyle = ss; }
   line(...q) { const c = this.x; c.beginPath(); for (let i = 0; i < q.length; i += 2) i ? c.lineTo(q[i], q[i + 1]) : c.moveTo(q[i], q[i + 1]); c.stroke(); }
   draw(g, cam) { this.my = this.w < 780 && g.sites.length > 1 ? 104 + this.safe.t : Math.max(this.h * .165, 58 + this.safe.t);
     this.clear(); const c = this.x, { w, h, safe: s } = this, j = g.player, cx = w / 2; c.lineWidth = 1.6; c.strokeStyle = G; if (g.dead) { this._msg(g, cx); return; }
@@ -21,15 +21,18 @@ export class Hud {
     }
     // speed and height beside the centre
     const sx = cx - (film ? 70 : Math.min(170, w * .2)), ax = cx + (film ? 70 : Math.min(170, w * .2)), y = film ? h - s.b - 34 : h * .47, kt = Math.round(j.speed), alt = Math.max(0, Math.round(j.pos.y - (g.trip.phase ? g.site.y + 3 : 0)));
-    this.text(kt, sx, y, 19, G); this.text('節', sx, y + 17, 10, DIM); this.text(alt.toLocaleString(), ax, y, 19, g.pull ? R : G); this.text(g.trip.phase ? '公尺（離跑道）'.replace('跑道', g.site.ship ? '甲板' : '跑道') : '公尺', ax, y + 17, 10, DIM);
-    if (!film) { this.text(`${j.gf.toFixed(1)} G`, sx, y + 33, 11, j.gf > 7 ? A : DIM); const hd = (Math.round(Math.atan2(j.vd.x, -j.vd.z) * 57.3) + 360) % 360; this.text(String(hd).padStart(3, '0') + '°', ax, y + 33, 11, DIM); }
+    c.lineWidth = 1.2; c.strokeStyle = DIM; c.fillStyle = 'rgba(10,18,20,.28)'; for (const [X, W] of [[sx, 54], [ax, 70]]) { c.fillRect(X - W / 2, y - 13, W, 25); c.strokeRect(X - W / 2, y - 13, W, 25); } c.lineWidth = 1.6; c.strokeStyle = G;
+    // energy caret: up while the aircraft gains speed or height, down while a hard turn bleeds it away
+    if (!film && !g.trip.ground) { const e = clamp((j.ps || 0) / 150, -1, 1) * 26, X = sx + 36, col = e < -7 ? A : G; c.strokeStyle = DIM; this.line(X - 4, y, X + 4, y); if (Math.abs(e) > 1.5) { c.strokeStyle = c.fillStyle = col; c.lineWidth = 2.5; this.line(X, y, X, y - e); c.beginPath(); c.moveTo(X, y - e - Math.sign(e) * 7); c.lineTo(X - 5, y - e); c.lineTo(X + 5, y - e); c.fill(); c.lineWidth = 1.6; } c.strokeStyle = G; }
+    this.text(kt, sx, y, 18, j.lim === 'STALL' ? R : G, 'center', 700); this.text('節', sx, y + 21, 10, DIM); this.text(alt.toLocaleString(), ax, y, 18, g.pull ? R : G, 'center', 700); this.text(g.trip.phase ? '公尺（離跑道）'.replace('跑道', g.site.ship ? '甲板' : '跑道') : '公尺', ax, y + 21, 10, DIM);
+    if (!film) { if (j.lim === 'STALL') { if (Math.floor(g.time * 5) % 2) this.text('失速，放鬆搖桿並加速', cx, h * .62, 17, R, 'center', 700); } else if (j.lim) this.text(j.lim === 'G' ? 'G 力上限' : '攻角上限', sx, y + 52, 10, A); if (g.auto) this.text('自動拉起', cx, h * .62, 14, A, 'center', 700); this.text(`${j.gf.toFixed(1)} G`, sx, y + 37, 11, j.gf > 7 ? A : DIM); const hd = (Math.round(Math.atan2(j.vd.x, -j.vd.z) * 57.3) + 360) % 360; this.text(String(hd).padStart(3, '0') + '°', ax, y + 37, 11, DIM); }
     this._radar(g, s); if (g.trip.phase === 'GUIDE') this._gates(g, cam, cx);
     if (!film) {
       for (const k of g.seen || []) if (k.h !== g.target && k.d < 40000) { const q = this.spot(k.h.pos, cam); if (!q.back) { c.strokeStyle = k.h.kind ? R : A; c.globalAlpha = .75; c.beginPath(); c.moveTo(q.x, q.y - 14); c.lineTo(q.x - 5, q.y - 21); c.lineTo(q.x + 5, q.y - 21); c.closePath(); c.stroke(); c.globalAlpha = 1; } }
       this._target(g, cam, cx);
     }
     if (g.hitMark > 0) { c.strokeStyle = '#fff'; const q = g.aim || { x: cx, y: h * .4 }; for (const [a, b] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) this.line(q.x + a * 7, q.y + b * 7, q.x + a * 14, q.y + b * 14); }
-    if (g.pull) this.text('拉起', cx, h * .62, 26, R, 'center', 800);
+    if (g.pull && !g.auto && j.lim !== 'STALL') this.text('拉起', cx, h * .62, 26, R, 'center', 800);
     const inc = g.incoming || []; if (inc.length && !g.playerSafe) { const m = Math.min(...inc.map(m => m.pos.distanceTo(j.pos))); if (Math.floor(g.time * 5) % 2) this.text(`飛彈來襲 ${(m / 1000).toFixed(1)} 公里，放干擾彈並急轉`, cx, this.my + 25, 15, R, 'center', 800);
       c.fillStyle = R; for (const q of inc) { const d = V().copy(q.pos).sub(j.pos), a = Math.atan2(d.dot(j.r), d.dot(j.f)), X = cx + Math.sin(a) * h * .3, Y = h * .47 - Math.cos(a) * h * .3; c.save(); c.translate(X, Y); c.rotate(a); c.beginPath(); c.moveTo(0, -9); c.lineTo(-7, 6); c.lineTo(7, 6); c.fill(); c.restore(); } }
     else if (g.beingLocked) this.text('被敵方雷達鎖定', cx, this.my + 25, 13, A);
@@ -39,7 +42,7 @@ export class Hud {
   }
   _target(g, cam, cx) {
     const T = g.target, c = this.x, j = g.player, { w, h } = this; g.aim = null; if (!T) return; const d = T.pos.distanceTo(j.pos), q = this.spot(T.pos, cam), col = g.locked ? R : G, km = (d / 1000).toFixed(1) + ' 公里'; c.strokeStyle = col;
-    if (q.back || q.x < 40 || q.x > w - 40 || q.y < 30 || q.y > h - 30) { const v = V().copy(T.pos).sub(j.pos).applyQuaternion(cam.quaternion.clone().invert()), a = Math.atan2(v.x, v.y), X = cx + Math.sin(a) * Math.min(w * .3, 220), Y = h * .47 - Math.cos(a) * h * .29; c.save(); c.translate(X, Y); c.rotate(a); c.fillStyle = col; c.beginPath(); c.moveTo(0, -11); c.lineTo(-7, 5); c.lineTo(0, 1); c.lineTo(7, 5); c.fill(); c.restore(); this.text(`${T.name || '目標'} ${km}`, X, Y + (Y > h * .5 ? -18 : 20), 11, col); return; }
+    if (q.back || q.x < 40 || q.x > w - 40 || q.y < 30 || q.y > h - 30) { const v = V().copy(T.pos).sub(j.pos).applyQuaternion(cam.quaternion.clone().invert()), a = Math.atan2(v.x, v.y), X = cx + Math.sin(a) * Math.min(w * .35, 270), Y = h * .47 - Math.cos(a) * h * .29; c.save(); c.translate(X, Y); c.rotate(a); c.fillStyle = col; c.beginPath(); c.moveTo(0, -11); c.lineTo(-7, 5); c.lineTo(0, 1); c.lineTo(7, 5); c.fill(); c.restore(); this.text(`${T.name || '目標'} ${km}`, X, Y + (Y > h * .5 ? -18 : 20), 11, col); return; }
     const r = 15; if (g.locked) { c.beginPath(); c.moveTo(q.x, q.y - r - 3); c.lineTo(q.x + r + 3, q.y); c.lineTo(q.x, q.y + r + 3); c.lineTo(q.x - r - 3, q.y); c.closePath(); c.stroke(); } for (const [a, b] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) { this.line(q.x + a * r, q.y + b * (r - 7), q.x + a * r, q.y + b * r, q.x + a * (r - 7), q.y + b * r); }
     this.text(`${T.name || '目標'}　${km}`, q.x, q.y + r + 13, 11, col); const f = T.hp / T.maxHp; if (f < 1) { c.fillStyle = 'rgba(0,0,0,.4)'; c.fillRect(q.x - 16, q.y - r - 9, 32, 3); c.fillStyle = col; c.fillRect(q.x - 16, q.y - r - 9, 32 * f, 3); }
     if (!g.locked && g.lockT > 0) { c.beginPath(); c.arc(q.x, q.y, r + 8, -1.57, -1.57 + 6.28 * Math.min(1, g.lockT / (d < 5000 ? .55 : 1.15))); c.stroke(); }
