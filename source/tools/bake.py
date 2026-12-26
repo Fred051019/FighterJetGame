@@ -73,7 +73,6 @@ def built(key, at=(0, 0, 0), uv=False):
 
 
 from control_surfaces import NAMES as SURF
-from gpu.feed import F18_DOORS
 from gpu.world import LEGS
 LANDS = ("F22", "F16", "F15", "F35", "F18")
 zt = zipfile.ZipFile("assets/gpu/textures.zip")
@@ -120,10 +119,6 @@ for key in ["F22", "F16", "F15", "F35", "F18", "B52", "B1", "B2", "CARRIER"]:
         nose, main = LEGS[key][0][0], LEGS[key][1][0]
         for leg, name, at in ((0, "N", nose), (1, "R", main), (2, "L", (-main[0], main[1], main[2]))):
             for m in built("P:LEG:" + name, at): out.append((dict(kind=1, leg=f"l{leg}", t0=-1, t1=-1, t2=-1), *m[1:]))
-        for m in built("P:LEG:W"): out.append((dict(kind=1, leg="bay", t0=-1, t1=-1, t2=-1), *m[1:]))
-        for n, d in enumerate(F18_DOORS):
-            for m in built(f"P:LEG:D{n}", (*d["p"], 0)): out.append((dict(kind=1, leg=f"d{n}", t0=-1, t1=-1, t2=-1), *m[1:]))
-            hinges.append(dict(axis=2, p=list(d["p"]), a=d["a"], ajar=False))
     if hinges: index["models"].setdefault(key, {})["doors"] = hinges
     index["models"].setdefault(key, {})["parts"] = pack(key, out)
 
@@ -165,10 +160,12 @@ info = real_meshes.fighter_meshes()[2]
 index["eye"] = {k: [float(q) for q in np.asarray(info[k]["eye"])] for k in parts.COCKPITS}
 index["pit"] = {k: pack("pit_" + k, [(dict(part=m[0]), *m[1:]) for m in built("P:COCKPIT:" + k, uv=True)]) for k in parts.COCKPITS}
 from weapon_show import LAYOUT, layout
-index["bays"] = {k: [dict(name=n, cut=[float(q) for r in b.cut() for q in r], doors=[[float(q) for r in d for q in r] for d in b.doors(1)]) for n, b in LAYOUT[k]["bays"].items()] for k in ("F22", "F35")}
+openings = lambda bays: [dict(name=n, cut=[float(q) for r in b.cut() for q in r], doors=[[float(q) for r in d for q in r] for d in b.doors(1)]) for n, b in bays.items()]
+index["bays"] = {k: openings(LAYOUT[k]["bays"]) for k in ("F22", "F35")}
+index["wells"] = {"F18": openings(LAYOUT["F18"]["wells"])}
 index["racks"] = {k: {j: [[float(q) for q in s.pos] for s in LAYOUT[k][i] if s.bay] for i, j in (("SRM5", "SRM"), ("LRM15", "LRM"))} for k in ("F22", "F35")}
 index["racks"]["F35SEA"] = {j: [[float(q) for q in s.pos] for s in layout("F35", "SEA")[i]] for i, j in (("LRM15", "LRM"), ("AGM154", "ASM"))}
-KIT = [f"BAY:{k}:{b['name']}" for k in index["bays"] for b in index["bays"][k]] + "LOADER LARM LTABLE TRAILER TRUCK HOOK JBD AIM120 AIM9 AGM84 GLIDEWING".split() + [f"CREW:{c}:{p}" for c, ps in
+KIT = [f"BAY:{k}:{b['name']}" for k in index["bays"] for b in index["bays"][k]] + "LOADER LARM LTABLE TRAILER TRUCK HOOK JBD AIM120 AIM9 AGM84 GLIDEWING CIWSBASE CIWSDECK CIWSGUN".split() + [f"CREW:{c}:{p}" for c, ps in
     {"red": "stand work", "olive": "stand work", "brown": "stand work", "green": "kneel", "yellow": "stand up up2 wave point"}.items() for p in ps.split()]
 def painted(key):
     """A textured model with its picture sampled at the corners, so that it can use the plain kit material."""
@@ -211,7 +208,7 @@ Image.open("assets/gpu/terrain_mask.png").convert("RGB").resize((512, 512), Imag
 im = Image.open("assets/gpu/detail.png"); w = Image.merge("RGB", im.split()[:3]); w.save(OUT + "/tex/detail.png")
 
 z = zipfile.ZipFile("assets/audio/fx/sounds.zip")
-for n in "ext_idle ext_mil ext_ab int_mil wind_low gun_loop gun_tail missile_launch missile_pass blast_near_0 blast_far_0 blast_kill crash flare_0 enemy_lock warning altitude_warning lock_seeking lock_solid reload gear tyre roll scramble_alarm burner_light".split():
+for n in "ext_idle ext_mil ext_ab int_mil wind_low gun_loop gun_tail missile_launch missile_pass blast_near_0 blast_far_0 blast_kill crash flare_0 enemy_lock warning altitude_warning lock_seeking lock_solid reload gear tyre roll scramble_alarm burner_light asm_launch jsow_release ship_hit ship_sink ciws".split():
     rate = "24000" if n in ("ext_idle", "ext_mil", "int_mil", "wind_low", "roll") else "32000"
     subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-i", "pipe:0", "-ac", "1", "-ar", rate, "-c:a", "libmp3lame", "-b:a", "64k", f"{OUT}/snd/{n}.mp3"], input=z.read(n + ".ogg"), check=True)
 json.dump(index, open(OUT + "/index.json", "w"), separators=(",", ":"))

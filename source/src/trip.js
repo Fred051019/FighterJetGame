@@ -59,7 +59,7 @@ export class Trip {
   get computer() { return this.phase && this.phase !== 'GUIDE' && this.phase !== 'READY'; }
   get safe() { return this.ground || this.phase === 'TRANSIT' || this.phase === 'TAKEOFF' || (this.phase === 'FINAL' && this.left < 3000) || (this.phase === 'GUIDE' && this.g && this.g.along < 3500 && Math.abs(this.g.side) < 300 && this.G.player.speed < 260); }
   set(p) { this.phase = p; this.t = 0; this.G.onPhase?.(p); }
-  gear() { const j = this.G.player; if (this.ground) return 1; if (this.phase === 'FINAL') return this.left < this.site.final - 500 ? 1 : 0; if (this.phase === 'TAKEOFF') return j.pos.y - 3 - this.site.y < 25 ? 1 : 0; if (this.phase === 'GUIDE') return this.g && this.g.along < 5200 && (this.g.along > -400 || (!this.site.ship && this.g.along > -1800 && j.pos.y - this.site.y < 60)) ? 1 : 0; return 0; }      // stays down over the whole runway, for a long float
+  gear() { const j = this.G.player; if (this.ground) return 1; if (this.phase === 'FINAL') return this.left < this.site.final - 500 ? 1 : 0; if (this.phase === 'TAKEOFF') return j.pos.y - 3 - this.site.y < 8 ? 1 : 0; if (this.phase === 'GUIDE') return this.g && this.g.along < 5200 && (this.g.along > -400 || (!this.site.ship && this.g.along > -1800 && j.pos.y - this.site.y < 60)) ? 1 : 0; return 0; }      // stays down over the whole runway, for a long float
 
   start(auto) {
     const G = this.G, j = G.player, S = this.site; this.auto = auto; j.abCmd = false; if (!auto) { this.set('GUIDE'); G.say('跟著綠色方框進場，油門收到 150 節附近'); return; }

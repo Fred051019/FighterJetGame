@@ -218,7 +218,7 @@ export class World {
         void main(){ float t = uTime - a.w, f = t / max(b.w, .001); if (f < 0. || f > 1.) { gl_Position = vec4(2., 2., 2., 1.); return; }
           vec3 p = a.xyz + b.xyz * (e.w > 0. ? (1. - exp(-e.w * t)) / e.w : t); float s = mix(e.x, e.y, 1. - (1. - f) * (1. - f));
           float r = fract(a.x * .37 + a.w) * 6.28; vec4 v = viewMatrix * vec4(p, 1.); dd = -v.z / max(s, 1.); far = -v.z; v.xy += mat2(cos(r), sin(r), -sin(r), cos(r)) * position.xy * s; gl_Position = projectionMatrix * v;
-          u = position.xy * .5 + .5; float hot = e.z * pow(1. - f, 2.); k = vec4(c.rgb * (1. + hot * 2.4), c.a * (1. - f) * min(1., f * 12. + .35)); if (e.z > 0.) k.rgb = mix(vec3(.16), k.rgb, clamp(hot * 2.2, 0., 1.)); }`,
+          u = position.xy * .5 + .5; float hot = e.z * pow(1. - f, 2.); k = vec4(c.rgb * (1. + hot * vec3(1.9, 1.15, .55)), c.a * (1. - f) * min(1., f * 12. + .35)); if (e.z > 0.) k.rgb = mix(vec3(.16), k.rgb, clamp(hot * 2.2, 0., 1.)); }`,
       fragmentShader: COMMON + `uniform sampler2D uT; varying vec2 u; varying vec4 k; varying float dd, far; void main(){ float a = smoothstep(.02, .9, texture2D(uT, u).a) * k.a * smoothstep(.7, 2.2, dd); if (a < .004) discard; gl_FragColor = vec4(mix(uHaze, k.rgb, haze(far)), 1.); ${OUT} gl_FragColor.rgb *= a; gl_FragColor.a = a * (1. - clamp(max(k.r - 1.6, 0.) * .5, 0., .9)); }` }));
     this.pp.frustumCulled = false; this.pp.renderOrder = 40; this.scene.add(this.pp);
     // glowing points and streaks: flares, bullets, lamps
@@ -239,7 +239,7 @@ export class World {
   blast(p, k = 1, ground = false) {
     const R = s => (Math.random() - .5) * 2 * s, v = V();
     this.puff(p, v, .22, [1.6, 1.3, .9], 1, 14 * k, 30 * k, 2.4, 0);
-    for (let i = 0; i < 12; i++) this.puff(p, v.set(R(60), R(60) + (ground ? 40 : 0), R(60)).multiplyScalar(k), .9 + Math.random() * .9, [1.2, .55, .18], .95, 5 * k, 20 * k, 1.1, 2.2);
+    for (let i = 0; i < 12; i++) this.puff(p, v.set(R(60), R(60) + (ground ? 40 : 0), R(60)).multiplyScalar(k), .9 + Math.random() * .9, [1.4, .38, .06], .95, 5 * k, 20 * k, 1.1, 2.2);
     for (let i = 0; i < 9; i++) this.puff(p, v.set(R(40), R(30) + (ground ? 45 : 12), R(40)).multiplyScalar(k), 3 + Math.random() * 2.5, [.12, .115, .11], .7, 9 * k, 34 * k, 0, 1.4);
     for (let i = 0; i < 8; i++) this.puff(p, v.set(R(150), R(120) + 30, R(150)).multiplyScalar(k), .8 + Math.random(), [1.5, .8, .3], 1, 1.2 * k, .4, 2, .6);
   }
@@ -256,13 +256,13 @@ export class World {
   shadowAt(p, on) { if (!this.q.shadow) return; this.sun.castShadow = on; this.sun.target.position.copy(p); this.sun.position.copy(p).addScaledVector(SUN, 130); }
 }
 
-// Landing-gear hinges in the PC version's axes (+Z forward): pivot, axis, angle when up, turn about the leg itself, shift when up
+// Landing-gear hinges in the PC version's axes (+Z forward): pivot, axis, angle when up, turn about the leg itself, shift when up, when the shift starts, how fast the turn goes
 const LEGS = {
   F22: [[[0, -1.15, 4], [1, 0, 0], -92, 0, [0, .05, -1.05], .2], [[1.2, -1.6, -2.3], [0, 0, 1], 75, 0, [-1, .35, 0], .4]],
   F16: [[[0, -1.75, 2.1], [1, 0, 0], 95, 90, [0, .25, 0]], [[.75, -1.45, -.9], [1, 0, 0], -127, 0, [-.65, .2, -1.5]]],
   F15: [[[0, -.75, 3.3], [1, 0, 0], -95, 0, [0, 0, 0]], [[1.25, -1.15, -1.7], [1, 0, 0], -92, 90, [-.35, .15, -.6]]],
-  F35: [[[0, -.95, 3.8], [1, 0, 0], -95, 0, [0, .1, 0]], [[1.95, -.75, -1.6], [1, 0, 0], -88, 90, [-.1, .1, -.6]]],
-  F18: [[[0, -1.05, 4.75], [1, 0, 0], -92, 0, [0, .05, -.8], .2], [[1.08, -1.15, -1.75], [1, 0, 0], 90, 90, [-.3, -.28, 0]]],
+  F35: [[[0, -.95, 3.8], [1, 0, 0], -95, 0, [0, .1, 0]], [[1.95, -.75, -1.6], [1, 0, 0], -88, 0, [-.18, .72, -.6]]],
+  F18: [[[0, -1.05, 4.75], [1, 0, 0], -92, 0, [0, .05, -.8], .2], [[.9, -1.15, -1.85], [1, 0, 0], 90, 90, [.04, -.5, 0], 0, 6]],
 };
 // room for the stowed wheels: highest point (nose, main) and outer side (main); anything beyond is cut so it cannot show through the skin
 const LEG_ROOM = { F22: [-.8, -.55, 9], F16: [-1.45, -.8, .75], F15: [-.45, -.8, 1.6], F35: [-.62, -.5, 2.2], F18: [-1.02, -.9, 1.2] };
@@ -271,23 +271,25 @@ export const NOZZLES = {
   F22: [[-.8, -1.02, -7.05, .5, .3], [.8, -1.02, -7.05, .5, .3]], F16: [[0, -1.1, -7.05, .46, .46]], F15: [[-.84, -.59, -8.15, .42, .42], [.84, -.59, -8.15, .42, .42]],
   F35: [[0, -.52, -6.15, .5, .5]], F18: [[-.45, -1.06, -7.95, .34, .34], [.45, -1.06, -7.95, .34, .34]], B1: [-4.4, -3.05, 3.05, 4.4].map(x => [x, -3.36, -11.7, .56, .56]),
 };
-const pair = (x, y, z) => [[x, y, z], [-x, y, z]];
+const pair = (x, y, z, roll = 0) => [[x, y, z, roll], [-x, y, z, -roll]];
+// F/A-18E: on the lower outer corner of each intake trunk, turned 45 degrees so that the fins pass on both sides of the corner
+const cheek = pair(1.31, -2.04, -2.3, Math.PI / 4);
 // where missiles hang (outside) or wait behind the doors (inside: not drawn)
 export const STATIONS = {
   F22: { inside: true, SRM: pair(1.47, -1.5, .2), LRM: [...pair(.22, -1.9, .12), ...pair(.8, -1.9, .12), ...pair(.51, -1.9, .02)], gun: [1.56, -.4, 2.35] },
   F35: { inside: true, SRM: pair(4.35, -.9, -1.9), LRM: [...pair(.62, -1.5, -.15), ...pair(1.04, -1.5, -.15)], gun: [0, -1.8, 2.05] },
   F16: { SRM: pair(3.03, -1.6, -1.35), LRM: [...pair(4.8, -1.06, -2.35), ...pair(3.97, -1.62, -2.1)], gun: [-.78, -.3, 2.6] },
   F15: { SRM: [...pair(2.46, -.69, -.85), ...pair(3.39, -.69, -.85)], LRM: [...pair(2.03, -1.5, .1), ...pair(2.03, -1.46, -3.9), ...pair(.98, -1.58, -1.85), ...pair(.98, -1.5, -5.6)], gun: [1.55, .05, 2.9] },
-  // both sides of the intakes, then two on each outer pylon
-  F18: { SRM: pair(6.62, -.91, -2.1), LRM: [...pair(1.42, -1.56, -1.55), ...pair(3.18, -1.76, -1.1), ...pair(3.66, -1.76, -1.1), ...pair(2.24, -1.7, -.7)], rack: pair(3.42, -1.6, -1.1), gun: [0, -.45, 8] },
+  // both sides of the intakes, then a twin launcher under each of the four wing pylons (10 in all)
+  F18: { SRM: pair(6.62, -.91, -2.1), LRM: [...cheek, ...pair(2, -1.76, -.7), ...pair(2.48, -1.76, -.7), ...pair(3.18, -1.76, -1.1), ...pair(3.66, -1.76, -1.1)], rack: [...pair(2.24, -1.6, -.7), ...pair(3.42, -1.6, -1.1)], pad: pair(1.247, -1.977, -2.4, Math.PI / 4), gun: [0, -.45, 8] },
 };
-const SEA = { F35: { LRM: pair(.58, -1.22, -.15), ASM: pair(.98, -1.13, -.17) }, F18: { LRM: pair(1.42, -1.56, -1.55), rack: null, ASM: [...pair(2.24, -1.73, -.75), ...pair(3.42, -1.73, -1.05)] } };
+const SEA = { F35: { LRM: pair(.58, -1.22, -.15), ASM: pair(.98, -1.13, -.17) }, F18: { LRM: cheek, rack: null, ASM: [...pair(2.24, -1.73, -.75), ...pair(3.42, -1.73, -1.05)] } };
 export const stations = (key, role) => role === 'SEA' && SEA[key] ? { ...STATIONS[key], ...SEA[key] } : STATIONS[key];
 // the same with the exact places inside the weapon bays, for the crew and the cockpit display
 export const loading = (key, role) => ({ ...stations(key, role), ...A.index.racks[role === 'SEA' && A.index.racks[key + 'SEA'] ? key + 'SEA' : key] });
 const bombMat = new THREE.MeshStandardMaterial({ color: 0x2c3424, roughness: .6 }), bombGeo = new THREE.CapsuleGeometry(.24, 2.4, 4, 10).rotateX(Math.PI / 2), ssmGeo = new THREE.CapsuleGeometry(.28, 4.8, 4, 10).rotateX(Math.PI / 2), ssmMat = new THREE.MeshStandardMaterial({ color: 0x9a9c98, roughness: .5 });
 export const MISSILE = { SRM: 'AIM9', LRM: 'AIM120', ASM: 'AGM84', JSOW: 'AGM154' };
-const rackMat = new THREE.MeshStandardMaterial({ color: 0x8f9698, roughness: .7 }), rackGeo = new THREE.BoxGeometry(.56, .1, 2.3), railGeo = new THREE.BoxGeometry(.1, .3, 2.6);
+const rackMat = new THREE.MeshStandardMaterial({ color: 0x8f9698, roughness: .7 }), rackGeo = new THREE.BoxGeometry(.56, .1, 2.3), railGeo = new THREE.BoxGeometry(.1, .3, 2.6), padGeo = new THREE.BoxGeometry(.1, .13, 1.3);
 export function missileMesh(kind, flying) { if (kind === 'JSOW' && flying) { const g = new THREE.Group(), w = A.kitMesh('GLIDEWING'); g.add(A.kitMesh('AGM154'), w); g.userData.wing = w; return g; } return MISSILE[kind] ? A.kitMesh(MISSILE[kind]) : kind === 'SSM' ? new THREE.Mesh(ssmGeo, ssmMat) : new THREE.Mesh(bombGeo, bombMat); }
 
 // Exhaust flame: a short ray march through a box behind the nozzle (as on the PC, with fewer steps).
@@ -311,7 +313,7 @@ const plumeMat = steps => new THREE.ShaderMaterial({ uniforms: { burn: { value: 
       float o = 1. - exp(-(outer * .55 + core + hot) * len * mil * mix(.12, 1.15, burn)); col = 1. - exp(-col * 1.15); gl_FragColor = vec4(pow(col, vec3(.80)), o * .82); }` });
 
 // Weapon bays open by hiding part of the skin; the doors are copies of the same skin turned about their hinges.
-const INSIDE = `varying vec3 vO; bool inBox(vec4 a, vec4 b) { vec2 q = vO.xy - a.xy; float s = dot(q, a.zw), d = dot(q, vec2(a.w, -a.z)), k = abs(fract((abs(vO.x) + vO.y) / .31) - .5) * .2; return s > 0. && s < abs(b.x) && abs(d) < .3 && vO.z > b.y + k && vO.z < b.z - k; }\n`;
+const INSIDE = `varying vec3 vO; uniform float uTol; bool inBox(vec4 a, vec4 b) { vec2 q = vO.xy - a.xy; float s = dot(q, a.zw), d = dot(q, vec2(a.w, -a.z)), k = abs(fract((abs(vO.x) + vO.y) / .31) - .5) * .2; return s > 0. && s < abs(b.x) && abs(d) < uTol && vO.z > b.y + k && vO.z < b.z - k; }\n`;
 function carve(mat, key, head, body, uniforms) {
   mat.onBeforeCompile = s => { Object.assign(s.uniforms, uniforms); s.vertexShader = 'varying vec3 vO;\n' + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvO = vec3(position.xy, -position.z);'); s.fragmentShader = INSIDE + head + s.fragmentShader.replace('#include <clipping_planes_fragment>', body + '\n#include <clipping_planes_fragment>'); };
   mat.customProgramCacheKey = () => key; return mat;
@@ -321,8 +323,8 @@ export class Craft {
   constructor(world, key, far, near, own = false, role = 'AIR') {
     this.st = stations(key, role); this.role = role; this.arm = LOADS[key]?.[role]?.arm || 'ASM'; this.world = world; this.key = key; this.g = new THREE.Group(); this.gear = 0; this.far = new THREE.Mesh(far.geo, far.mat); this.g.add(this.far); this.own = own; this.mats = [];
     this.near = new THREE.Group(); this.g.add(this.near); this.legs = []; this.doors = []; this.shut = []; this.pit = []; this.skin = []; this.stores = {}; this.flaps = []; world.scene.add(this.g);
-    this.bays = own && A.index.bays[key] || []; this.bay = 0; this.cut = { uHole: { value: new THREE.Vector4() }, uA: { value: [0, 1, 2, 3].map(() => new THREE.Vector4()) }, uB: { value: [0, 1, 2, 3].map(() => new THREE.Vector4()) }, uN: { value: 0 } };
-    if (near) this._near(near); this.has = !!near; this.near.visible = false; if (this.bays.length) this._bays(); if (near) for (const [L, geo, y] of [[this.st?.rack, rackGeo, 0], [key === 'F35' && this.st.SRM, railGeo, .11]]) for (const p of L || []) { const b = new THREE.Mesh(geo, rackMat); b.position.set(p[0], p[1] + y, -p[2]); b.castShadow = true; this.near.add(b); } if (near && key === 'F18') this.setHook(0);
+    this.bays = own && A.index.bays[key] || []; this.bay = 0; this.cut = { uHole: { value: new THREE.Vector4() }, uA: { value: [0, 1, 2, 3].map(() => new THREE.Vector4()) }, uB: { value: [0, 1, 2, 3].map(() => new THREE.Vector4()) }, uN: { value: 0 }, uTol: { value: .3 } };
+    if (near) this._near(near); this.has = !!near; this.near.visible = false; if (this.bays.length) this._bays(); const wells = near && own && A.index.wells[key]; if (wells) { this.cut.uTol.value = .13; this.wellN = wells.length; this.wellDoors = this._hang(wells); } if (near) for (const [L, geo, y] of [[this.st?.rack, rackGeo, 0], [key === 'F35' && this.st.SRM, railGeo, .11], [this.st?.pad, padGeo, 0]]) for (const p of L || []) { const b = new THREE.Mesh(geo, rackMat); b.position.set(p[0], p[1] + y, -p[2]); b.rotation.z = p[3] || 0; b.castShadow = true; this.near.add(b); } if (near && key === 'F18') this.setHook(0);
     this.plumes = (NOZZLES[key] || []).map(n => { const m = new THREE.Mesh(plumeGeo, plumeMat(world.q.plume)); m.position.set(n[0], n[1], -n[2]); m.userData.r = n; m.visible = false; m.renderOrder = 42; m.frustumCulled = false; m.material.uniforms.flat_.value = key === 'F22' ? 1 : 0; this.g.add(m); return m; });
   }
   _near(near) {
@@ -334,7 +336,7 @@ export class Craft {
         if (!piv[i]) {
           const h = hinge[i ? 1 : 0], s = i === 2 ? -1 : 1, o = new THREE.Group(), at = V(h[0][0] * s, h[0][1], -h[0][2]); o.position.copy(at);
           // mirrored handedness: a turn about (a,b,c) by w becomes a turn about (a,b,-c) by -w
-          const ax = V(h[1][0], h[1][1] * s, -h[1][2] * s); piv[i] = { o, at, ax, w: -h[2] * Math.PI / 180, turn: h[3] * s * Math.PI / 180, off: V(h[4][0] * s, h[4][1], -h[4][2]), late: h[5] || 0, n: i, clip: this.own ? [new THREE.Plane(), new THREE.Plane()] : null }; this.near.add(o); this.legs.push(piv[i]);
+          const ax = V(h[1][0], h[1][1] * s, -h[1][2] * s); piv[i] = { o, at, ax, w: -h[2] * Math.PI / 180, turn: h[3] * s * Math.PI / 180, off: V(h[4][0] * s, h[4][1], -h[4][2]), late: h[5] || 0, quick: h[6] || 1.3, n: i, clip: this.own ? [new THREE.Plane(), new THREE.Plane()] : null }; this.near.add(o); this.legs.push(piv[i]);
         }
         const q = piv[i]; if (q.clip) { m.material = p.mat.clone(); m.material.clippingPlanes = q.clip; this.mats.push(m.material); } m.position.copy(q.at).negate(); q.o.add(m);
       } else if (p.kind === 1 && L[0] === 'd') {
@@ -347,11 +349,16 @@ export class Craft {
     }
   }
   _bays() {
-    this.bayDoors = []; this.boxes = new THREE.Group(); this.near.add(this.boxes); const sk = this.skin.filter(m => m.userData.gear === undefined || m.userData.gear === 0), a = V();
-    this.bays.forEach((b, i) => {
-      this.cut.uA.value[i].fromArray(b.cut, 0); this.cut.uB.value[i].fromArray(b.cut, 4); this.boxes.add(A.kitMesh(`BAY:${this.key}:${b.name}`));
+    this.boxes = new THREE.Group(); this.near.add(this.boxes); for (const b of this.bays) this.boxes.add(A.kitMesh(`BAY:${this.key}:${b.name}`)); this.bayDoors = this._hang(this.bays);
+    const R = loading(this.key, this.role); this.rack = {}; for (const k of ['SRM', 'LRM', 'ASM']) if (R[k] && !(this.key === 'F35' && k === 'SRM')) this.rack[k] = R[k].map(p => { const m = missileMesh(k === 'ASM' ? this.arm : k); m.position.set(p[0], p[1], -p[2]); this.near.add(m); return m; });
+  }
+  // cuts the openings (weapon bays, or the F/A-18E's wheel wells) and hangs their doors
+  _hang(list) {
+    const out = []; const sk = this.skin.filter(m => m.userData.gear === undefined || m.userData.gear === 0), a = V();
+    list.forEach((b, i) => {
+      this.cut.uA.value[i].fromArray(b.cut, 0); this.cut.uB.value[i].fromArray(b.cut, 4);
       for (const d of b.doors) {
-        const o = new THREE.Group(); o.position.set(d[0], d[1], 0); const uni = { uDA: { value: new THREE.Vector4(...d.slice(0, 4)) }, uDB: { value: new THREE.Vector4(...d.slice(4)) } };
+        const o = new THREE.Group(); o.position.set(d[0], d[1], 0); const uni = { uDA: { value: new THREE.Vector4(...d.slice(0, 4)) }, uDB: { value: new THREE.Vector4(...d.slice(4)) }, uTol: this.cut.uTol };
         for (const m of sk) {      // only the triangles near this door
           const p = m.geometry.attributes.position, I = m.geometry.index.array, keep = []; const ok = k => { a.fromBufferAttribute(p, k); return a; };
           for (let k = 0; k < I.length; k += 3) { let x0 = 9, x1 = -9, y0 = 9, y1 = -9, z0 = 99, z1 = -99; for (let e = 0; e < 3; e++) { ok(I[k + e]); x0 = Math.min(x0, a.x); x1 = Math.max(x1, a.x); y0 = Math.min(y0, a.y); y1 = Math.max(y1, a.y); z0 = Math.min(z0, -a.z); z1 = Math.max(z1, -a.z); } const ex = d[0] + d[2] * d[4], ey = d[1] + d[3] * d[4]; if (x1 > Math.min(d[0], ex) - .1 && x0 < Math.max(d[0], ex) + .1 && y1 > Math.min(d[1], ey) - .3 && y0 < Math.max(d[1], ey) + .3 && z1 > d[5] && z0 < d[6]) keep.push(I[k], I[k + 1], I[k + 2]); }
@@ -359,9 +366,9 @@ export class Craft {
           carve(M, 'door', 'uniform vec4 uDA, uDB;\n', 'if (!inBox(uDA, uDB)) discard;', uni); const q = new THREE.Mesh(g, M); q.position.copy(o.position).negate(); o.add(q);
         }
         // outward side of the opening decides which way the door turns
-        const n = V(d[3], -d[2], 0).multiplyScalar(Math.sign(d[2])); this.bayDoors.push({ o, w: d[7] * Math.sign(d[2] * n.y - d[3] * n.x) }); this.near.add(o); }
+        const n = V(d[3], -d[2], 0).multiplyScalar(Math.sign(d[2])); out.push({ o, w: d[7] * Math.sign(d[2] * n.y - d[3] * n.x) }); this.near.add(o); }
     });
-    const R = loading(this.key, this.role); this.rack = {}; for (const k of ['SRM', 'LRM', 'ASM']) if (R[k] && !(this.key === 'F35' && k === 'SRM')) this.rack[k] = R[k].map(p => { const m = missileMesh(k === 'ASM' ? this.arm : k); m.position.set(p[0], p[1], -p[2]); this.near.add(m); return m; });
+    return out;
   }
   setBay(k, n, fresh) {
     if (!this.bayDoors) return; this.bay = k; const e = k * k * (3 - 2 * k), on = k > .002; this.cut.uN.value = on ? this.bays.length : 0; this.boxes.visible = on; for (const d of this.bayDoors) { d.o.visible = on; d.o.rotation.z = d.w * e; }
@@ -375,15 +382,16 @@ export class Craft {
   // going up: the shut doors open, the legs swing, then every door closes flush and is swapped for the closed skin
   setGear(k) {
     const ease = x => { x = Math.min(1, Math.max(0, x)); return x * x * (3 - 2 * x); }, leg = ease((.86 - k) / .54), shut = ease((.32 - k) / .3), open = ease((1 - k) / .12), up = k < .003;
-    for (const l of this.legs) { l.o.quaternion.setFromAxisAngle(l.ax, l.w * leg); if (l.turn) l.o.quaternion.multiply(tq.setFromAxisAngle(UP, -l.turn * Math.min(1, leg * 1.3))); l.o.position.copy(l.at).addScaledVector(l.off, l.late ? ease((leg - l.late) / (1 - l.late)) : leg); l.o.visible = k > .14;
+    for (const l of this.legs) { l.o.quaternion.setFromAxisAngle(l.ax, l.w * leg); if (l.turn) l.o.quaternion.multiply(tq.setFromAxisAngle(UP, -l.turn * Math.min(1, leg * l.quick))); l.o.position.copy(l.at).addScaledVector(l.off, l.late ? ease((leg - l.late) / (1 - l.late)) : leg); l.o.visible = k > .14;
       if (l.clip) { const c = LEG_ROOM[this.key], s = Math.sign(l.at.x); l.clip[0].set(DOWN, c[l.n ? 1 : 0]).applyMatrix4(this.g.matrixWorld); l.clip[1].set(tvv.set(-(s || 1), 0, 0), (l.n ? c[2] : 9) + (1 - leg) * 4).applyMatrix4(this.g.matrixWorld); } }
     for (const d of this.doors) { const e = d.leg ? leg : d.ajar ? open * (1 - shut) : shut; if (d.axis === 2) d.o.rotation.z = d.a * e; else d.o.rotation.x = -d.a * e; if (d.slide) d.o.position.set(d.at.x + d.slide[0] * shut, d.at.y + d.slide[1] * shut, d.at.z - d.slide[2] * shut); d.o.visible = !up && !(d.leg && k < .14); }
+    if (this.wellDoors) { const e = ease((k - .02) / .3), on = e > .001; this.cut.uN.value = on ? this.wellN : 0; for (const d of this.wellDoors) { d.o.visible = on; d.o.rotation.z = d.w * e; } }
     for (const m of this.shut) m.visible = m.userData.gear === 2 ? k >= .3 : m.userData.gear ? !up : up;
   }
   setStores(n, fresh) {
     const st = this.st; if (!st) return;
     for (const kind of ['SRM', 'LRM', 'ASM']) {
-      if (!st[kind] || (st.inside && !(this.key === 'F35' && kind === 'SRM'))) continue; const L = this.stores[kind] ??= st[kind].map(p => { const m = missileMesh(kind === 'ASM' ? this.arm : kind); m.position.set(p[0], p[1], -p[2]); this.near.add(m); return m; });
+      if (!st[kind] || (st.inside && !(this.key === 'F35' && kind === 'SRM'))) continue; const L = this.stores[kind] ??= st[kind].map(p => { const m = missileMesh(kind === 'ASM' ? this.arm : kind); m.position.set(p[0], p[1], -p[2]); m.rotation.z = p[3] || 0; this.near.add(m); return m; });
       L.forEach((m, i) => m.visible = i < n[kind] || !!fresh?.has(kind + i));
     }
   }

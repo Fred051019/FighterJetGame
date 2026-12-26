@@ -132,7 +132,7 @@ export class Missile {
       const lr = this.kind === 'LRM', go = Math.min(lr ? 7 : 2.4, d / Math.max(lr ? 760 : 620, this.speed)), lead = lr ? (d > this.term ? .68 : .42) : d > this.term ? .46 : .3;
       if (T.vd) r.addScaledVector(T.vd, T.speed * (T.scale ?? 1) * go * lead); else if (T.v) r.addScaledVector(T.v, go * lead);
       if (lr && d > 8500) r.y += Math.min(1650, (d - 8500) * .12 + 280);
-      if ((this.kind === 'ASM' || this.kind === 'SSM') && d > this.term * .35) { r.y = (this.kind === 'ASM' ? 22 : 18) - this.pos.y; r.y = clamp(r.y, -d * .12, d * .06); }
+      if ((this.kind === 'ASM' || this.kind === 'SSM') && d > this.term * .35) { r.y = d * clamp(((this.kind === 'ASM' ? 22 : 18) - this.pos.y) / Math.min(d, 1300), -.26, .06); }
       r.normalize(); const ang = Math.acos(clamp(r.dot(this.f), -1, 1)), max = (d < this.term ? this.t1 : this.t0) / 57.3 * clamp(this.speed / (this.top * .62), .48, 1) * dt * (this.age < .35 ? .25 : 1);
       if (ang > 1e-5) { const w = Math.min(1, max / ang), s = Math.sin(ang) || 1; turned = w * ang; this.f.multiplyScalar(Math.sin((1 - w) * ang) / s).addScaledVector(r, Math.sin(w * ang) / s).normalize(); }
     }
@@ -157,7 +157,7 @@ export class Missile {
 // Weapon loadouts of the carrier fighters: AIR air superiority, SEA anti-ship. "asm" counts either anti-ship weapon.
 export const LOADS = {
   F35: { AIR: { srm: 2, lrm: 4, asm: 0 }, SEA: { srm: 2, lrm: 2, asm: 2, arm: 'JSOW' } },
-  F18: { AIR: { srm: 2, lrm: 6, asm: 0 }, SEA: { srm: 2, lrm: 2, asm: 4, arm: 'ASM' } },
+  F18: { AIR: { srm: 2, lrm: 10, asm: 0 }, SEA: { srm: 2, lrm: 2, asm: 4, arm: 'ASM' } },
 };
 export const ROLES = { AIR: '制空', SEA: '制海' }, ARM = { ASM: 'AGM-84', JSOW: 'AGM-154' };
 export const carry = (key, role) => LOADS[key]?.[role] || LOADS[key]?.AIR || JETS[key];
