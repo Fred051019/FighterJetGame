@@ -46,7 +46,7 @@ nav button { background: none; border: 0; padding: 6px 10px; font-size: 13px; }
 #spec p { font-size: 12px; color: var(--soft); }
 #spec dl { margin-top: 7px; gap: 2px 10px; font-size: 13px; }
 #spec dt { color: var(--soft); }
-#spec dd { justify-content: flex-end; font-weight: 700; font-variant-numeric: tabular-nums; }
+#spec dd { justify-content: flex-end; white-space: nowrap; font-weight: 700; font-variant-numeric: tabular-nums; }
 #menu footer { grid-column: 1 / -1; display: flex; align-items: stretch; justify-content: space-between; gap: 12px; }
 #jets { display: flex; border-radius: 3px; overflow: hidden; background: var(--panel); }
 #jets button { border: 0; border-radius: 0; background: none; min-height: 52px; padding: 4px 16px; text-align: left; line-height: 1.25; }
@@ -121,7 +121,19 @@ dd button { font-size: 13px; padding: 4px 12px; }
 
 /* weapon loadout: air superiority or anti-ship */
 .role { display: flex; margin-top: 8px; border-radius: 3px; overflow: hidden; border: 1px solid var(--rule); }
-.role button { flex: 1; border: 0; border-radius: 0; background: none; min-height: 40px; padding: 4px 8px; font-weight: 700; }
+.role button { flex: 1 1 auto; white-space: nowrap; border: 0; border-radius: 0; background: none; min-height: 40px; padding: 4px 8px; font-weight: 700; }
 .role button + button { border-left: 1px solid var(--rule); }
 .role [aria-pressed=true] { background: var(--ink); color: #fff; }
 #swapR .role { width: 220px; margin: 0 0 8px; }
+
+/* fleet strike: flight order, next ship, and the Growler's jammer in the place of the gun */
+#order, #ship, #jam { display: none; }
+.strike #order, .strike #ship { display: block; }
+.growler #srm, .growler #gun { display: none; }
+#play .growler #jam, .growler #play #fire #jam { display: block; right: 0; bottom: 0; width: 80px; height: 80px; font-size: 13px; }
+.growler #fire #jam i { font-size: 12px; }
+.film #order, .film #ship { visibility: hidden; }
+
+#filmX { display: none; position: fixed; z-index: 6; right: calc(env(safe-area-inset-right) + 12px); top: calc(env(safe-area-inset-top) + 4px); min-height: 40px; padding: 0 18px; color: #fff; background: transparent; border: 1px solid rgba(255, 255, 255, .45); }
+.cinema[data-mode=play]:not(.modal) #filmX { display: block; }
+.cinema #play { visibility: hidden; }

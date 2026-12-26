@@ -9,12 +9,15 @@ const RANGE = 1800, AIR = 1500, SPEED = 1100, LIFE = 1.5, TURN = 115 / 57.3, BUR
 const DECK = [[-36.4, 14.6, 142, -1, .7], [17.4, 14.6, 136, 1, .7], [-36, 14.6, -112, -1, -.7], [20.2, 14.6, -92, 1, -.7]], ESCORTS = [[950, -650, 1], [-1250, 1150, 134 / 155]], AFT = [[0, 11.9, 29.5, 0, 1], [0, 11.8, -51, 0, -1]];
 
 export class CloseInGuns {
-  constructor(world) {
-    this.world = world; this.g = new THREE.Group(); world.scene.add(this.g); this.rounds = []; const M = this.mounts = [];
+  constructor(world, ships = null) {
+    this.world = world; this.ships = ships; this.g = new THREE.Group(); world.scene.add(this.g); this.rounds = []; const M = this.mounts = [];
     const add = (x, y, n, cx, cn, deck) => { const m = { pos: V(x, y, -n), eye: V(x, y + 2.45, -n), clear: V(cx, 0, -cn).normalize(), burst: 0, pause: 0, owed: 0, base: A.kitMesh(deck ? 'CIWSDECK' : 'CIWSBASE'), gun: A.kitMesh('CIWSGUN') }; m.aim = m.clear.clone(); m.base.position.copy(m.pos); if (deck && cx < 0) m.base.rotation.y = Math.PI; m.gun.position.copy(m.eye); this.g.add(m.base, m.gun); M.push(m); };
+    if (ships) { for (const s of ships) for (const d of s.c.guns) { add(...d, false); const m = M[M.length - 1]; m.of = s; m.at = m.pos.clone(); m.clear0 = m.clear.clone(); } return; }
     for (const d of DECK) add(...d, true); for (const [x, n, k] of ESCORTS) for (const d of AFT) add(x + d[0] * k, d[1] * k, n + d[2] * k, d[3], d[4], false);
   }
   dispose() { this.world.scene.remove(this.g); }
+  // mounts that ride on moving ships
+  follow() { this.mounts = this.mounts.filter(m => { if (m.of.hp > 0) return true; m.base.visible = m.gun.visible = false; return false; }); for (const m of this.mounts) { m.pos.copy(m.at).applyQuaternion(m.of.q).add(m.of.pos); m.eye.copy(m.pos); m.eye.y += 2.45; m.clear.copy(m.clear0).applyQuaternion(m.of.q); m.base.position.copy(m.pos); m.base.quaternion.copy(m.of.q); m.gun.position.copy(m.eye); } }
   firingAt(L) { return this.mounts.some(m => m.firing && L.includes(m.T)); }
   // returns the missiles shot down in this step
   update(dt, missiles, bombs, aircraft, sound) {
@@ -47,7 +50,7 @@ export class NavalFx {
   local(s, x, y, n, out = V()) { return out.set(x, y, -n).applyQuaternion(s.q).add(s.pos); }
   sound(n, p, v, floor) { const L = this.G.audio.listener, d = L ? p.distanceTo(L.position) : 0; this.G.audio.at(n, p, v, floor * clamp(1 - d / 30000, 0, 1)); }
   hit(s, m) {
-    const k = s.key === 'DESTROYER' ? 1 : 134 / 155, r = t.copy(m.pos).sub(s.pos).applyQuaternion(t3q.copy(s.q).invert()), f = t2.copy(m.f).applyQuaternion(t3q), top = m.kind === 'JSOW', side = f.x > 0 ? -1 : 1, n = clamp(-r.z + rnd(-16, 16), -50 * k, 48 * k);
+    const k = s.k ?? (s.key === 'DESTROYER' ? 1 : 134 / 155), r = t.copy(m.pos).sub(s.pos).applyQuaternion(t3q.copy(s.q).invert()), f = t2.copy(m.f).applyQuaternion(t3q), top = m.kind === 'JSOW' || m.kind === 'HARM', side = f.x > 0 ? -1 : 1, n = clamp(-r.z + rnd(-16, 16), -50 * k, 48 * k);
     const x = side * (top ? 2 : 8.6 * k), y = top ? 12.5 * k : 5, p = this.local(s, x, y, n), out = (top ? V(0, 1, 0) : V(side, .25, 0)).normalize().applyQuaternion(s.q); this.blast(p, out, top ? 1.15 : 1, top); this.sound('ship_hit', p, 2.4, .3);
     s.burns = [...(s.burns || []), [x * .55, 9 * k, n]].slice(-3); for (const d of [rnd(.9, 1.6), rnd(2.4, 4.2)]) this.after(d, () => { if (s.sink > 14) return; const c = this.local(s, x * .4, y + 6, n + rnd(-14, 14)); this.G.world.blast(c, 1); this.flash.push([c, .16]); this.sound('blast_near_0', c, 1.4, .06); });
   }
@@ -61,7 +64,7 @@ export class NavalFx {
     for (let i = 0, n = 34 * lite | 0; i < n; i++) { const a = 6.283 * i / n; W.puff(t.set(w.x + Math.cos(a) * 12, 1, w.z + Math.sin(a) * 12), v.set(Math.cos(a) * 85, 1, Math.sin(a) * 85), 1.5, [.86, .91, .94], .4, 3.5, 12, 0, 1.5); }
   }
   sink(s) {
-    const k = s.key === 'DESTROYER' ? 1 : 134 / 155, W = this.G.world; s.q0 = s.q.clone(); s.list = pick([-1, 1]) * rnd(.3, .52); s.stern = rnd(.16, .26); this.sound('ship_sink', s.pos, 2.6, .45); s.burns = [...(s.burns || []).slice(-1), [0, 10 * k, -30 * k], [0, 12 * k, 12 * k]];
+    const k = s.k ?? (s.key === 'DESTROYER' ? 1 : 134 / 155), W = this.G.world; s.q0 = s.q.clone(); s.list = pick([-1, 1]) * rnd(.3, .52); s.stern = rnd(.16, .26); this.sound('ship_sink', s.pos, 2.6, .45); s.burns = [...(s.burns || []).slice(-1), [0, 10 * k, -30 * k], [0, 12 * k, 12 * k]];
     [-22, 14, -44, 30].forEach((n, i) => this.after(.05 + i * .42, () => { const p = this.local(s, rnd(-3, 3), 9, n * k); this.flash.push([p, .25]); W.blast(p, 2.3 - .3 * i); for (let q = 0; q < 6; q++) W.puff(p, t.set(rnd(-8, 8), rnd(26, 62), rnd(-8, 8)), rnd(2, 4), [1.4, .34, .05], .85, 9, rnd(28, 42), .9, .9); }));
   }
   update(dt) { this.time += dt; const L = this.later; this.later = []; for (const x of L) if (x[0] <= this.time) x[1](); else this.later.push(x); for (const f of this.flash) f[1] -= dt; this.flash = this.flash.filter(f => f[1] > 0); }

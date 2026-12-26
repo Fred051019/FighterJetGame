@@ -1,5 +1,6 @@
 // Head-up display: one 2-D canvas over the scene.
 import { V, clamp, ARM, asmRange } from './sim.js';
+const B = '#7ec8ff';
 const G = '#8dffb9', A = '#ffc65c', R = '#ff6257', DIM = 'rgba(170,255,205,.82)';
 const p = V(), F = 'B612, system-ui, "PingFang TC", "Noto Sans TC", "Microsoft JhengHei", sans-serif';
 export class Hud {
@@ -10,7 +11,7 @@ export class Hud {
   text(s, x, y, size = 13, col = G, al = 'center', w = 700) { const c = this.x; c.font = `${w} ${size}px ${F}`; c.textAlign = al; c.textBaseline = 'middle'; const lw = c.lineWidth, ss = c.strokeStyle; c.lineJoin = 'round'; c.lineWidth = 2.4; c.strokeStyle = 'rgba(4,12,18,.45)'; c.strokeText(s, x, y); c.fillStyle = col; c.fillText(s, x, y); c.lineWidth = lw; c.strokeStyle = ss; }
   line(...q) { const c = this.x; c.beginPath(); for (let i = 0; i < q.length; i += 2) i ? c.lineTo(q[i], q[i + 1]) : c.moveTo(q[i], q[i + 1]); c.stroke(); }
   draw(g, cam) { this.my = this.w < 780 && g.sites.length > 1 ? 104 + this.safe.t : Math.max(this.h * .165, 58 + this.safe.t);
-    this.clear(); const c = this.x, { w, h, safe: s } = this, j = g.player, cx = w / 2; c.lineWidth = 1.6; c.strokeStyle = G; if (g.dead) { this._msg(g, cx); return; }
+    this.clear(); if (g.film) return g.film.draw(this); const c = this.x, { w, h, safe: s } = this, j = g.player, cx = w / 2; c.lineWidth = 1.6; c.strokeStyle = G; if (g.dead) { this._msg(g, cx); return; }
     const film = g.trip.computer;
     if (!film) {
       const f = this.spot(V().copy(j.pos).addScaledVector(j.f, 4000), cam), v = this.spot(V().copy(j.pos).addScaledVector(j.vd, 4000), cam);
@@ -29,7 +30,7 @@ export class Hud {
     this._radar(g, s); if (g.trip.phase === 'GUIDE') this._gates(g, cam, cx);
     if (!film) {
       for (const k of g.seen || []) if (k.h !== g.target && k.d < 40000) { const q = this.spot(k.h.pos, cam); if (!q.back) { c.strokeStyle = k.h.kind ? R : A; c.globalAlpha = .75; c.beginPath(); c.moveTo(q.x, q.y - 14); c.lineTo(q.x - 5, q.y - 21); c.lineTo(q.x + 5, q.y - 21); c.closePath(); c.stroke(); c.globalAlpha = 1; } }
-      this._target(g, cam, cx);
+      if (g.strike) this._fleet(g, cam, cx); this._target(g, cam, cx);
     }
     if (g.hitMark > 0) { c.strokeStyle = '#fff'; const q = g.aim || { x: cx, y: h * .4 }; for (const [a, b] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) this.line(q.x + a * 7, q.y + b * 7, q.x + a * 14, q.y + b * 14); }
     if (g.pull && !g.auto && j.lim !== 'STALL') this.text('拉起', cx, h * .62, 26, R, 'center', 800);
@@ -46,20 +47,36 @@ export class Hud {
     const T = g.target, c = this.x, j = g.player, { w, h } = this; g.aim = null; if (!T) return; const d = T.pos.distanceTo(j.pos), q = this.spot(T.pos, cam), col = g.locked ? R : G, km = (d / 1000).toFixed(1) + ' 公里'; c.strokeStyle = col;
     if (q.back || q.x < 40 || q.x > w - 40 || q.y < 30 || q.y > h - 30) { const v = V().copy(T.pos).sub(j.pos).applyQuaternion(cam.quaternion.clone().invert()), a = Math.atan2(v.x, v.y), X = cx + Math.sin(a) * Math.min(w * .35, 270), Y = h * .47 - Math.cos(a) * h * .29; c.save(); c.translate(X, Y); c.rotate(a); c.fillStyle = col; c.beginPath(); c.moveTo(0, -11); c.lineTo(-7, 5); c.lineTo(0, 1); c.lineTo(7, 5); c.fill(); c.restore(); this.text(`${T.name || '目標'} ${km}`, X, Y + (Y > h * .5 ? -18 : 20), 11, col); return; }
     const r = 15; if (g.locked) { c.beginPath(); c.moveTo(q.x, q.y - r - 3); c.lineTo(q.x + r + 3, q.y); c.lineTo(q.x, q.y + r + 3); c.lineTo(q.x - r - 3, q.y); c.closePath(); c.stroke(); } for (const [a, b] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) { this.line(q.x + a * r, q.y + b * (r - 7), q.x + a * r, q.y + b * r, q.x + a * (r - 7), q.y + b * r); }
-    this.text(`${T.name || '目標'}　${km}`, q.x, q.y + r + 13, 11, col); const f = T.hp / T.maxHp; if (f < 1) { c.fillStyle = 'rgba(0,0,0,.4)'; c.fillRect(q.x - 16, q.y - r - 9, 32, 3); c.fillStyle = col; c.fillRect(q.x - 16, q.y - r - 9, 32 * f, 3); }
+    const sp = g.strike?.shipT && this.spot(V().copy(g.strike.shipT.pos).setY(g.strike.shipT.c.deck + 12), cam), side = sp && !sp.back && Math.abs(sp.x - q.x) < 120 && Math.abs(sp.y - q.y) < 60; // next to the selected ship the words go to the right
+    if (side) this.text(`${T.name || '目標'}　${km}`, q.x + r + 60, q.y - 6, 11, col, 'left'); else this.text(`${T.name || '目標'}　${km}`, q.x, q.y + r + 13, 11, col); const f = T.hp / T.maxHp; if (f < 1) { c.fillStyle = 'rgba(0,0,0,.4)'; c.fillRect(q.x - 16, q.y - r - 9, 32, 3); c.fillStyle = col; c.fillRect(q.x - 16, q.y - r - 9, 32 * f, 3); }
     if (!g.locked && g.lockT > 0) { c.beginPath(); c.arc(q.x, q.y, r + 8, -1.57, -1.57 + 6.28 * Math.min(1, g.lockT / (d < 5000 ? .55 : 1.15))); c.stroke(); }
-    if (g.locked) this.text(T.isShip ? (!j.n.asm ? '用機砲攻擊' : d < asmRange(j) ? `${ARM[j.arm]} 可發射` : `射程 ${(asmRange(j) / 1000).toFixed(0)} 公里，再高或再近一點`) : d < 5000 ? 'AIM-9X 可發射' : d < 15000 ? 'AIM-120 可發射' : '接近中', q.x, q.y - r - 18, 11, R);
+    if (g.locked) this.text(T.isShip ? (!j.n.asm ? '用機砲攻擊' : d < asmRange(j) ? `${ARM[j.arm]} 可發射` : `射程 ${(asmRange(j) / 1000).toFixed(0)} 公里，再高或再近一點`) : d < 5000 ? 'AIM-9X 可發射' : d < 15000 ? 'AIM-120 可發射' : '接近中', side ? q.x + r + 60 : q.x, side ? q.y - 21 : q.y - r - 18, 11, R, side ? 'left' : 'center');
     if (d < 1700) { const L = this.spot(g.lead(T), cam); if (!L.back) { g.aim = L; c.strokeStyle = A; c.beginPath(); c.arc(L.x, L.y, 9, 0, 7); c.stroke(); c.fillStyle = A; c.fillRect(L.x - 1.5, L.y - 1.5, 3, 3); this.text('機砲', L.x, L.y - 16, 10, A); } }
   }
   _radar(g, s) {
-    const c = this.x, r = Math.min(44, this.h * .115), X = s.l + 14 + r, Y = s.t + 10 + r, j = g.player, k = r / 26000, h = Math.atan2(j.f.x, -j.f.z), C = Math.cos(h), S = Math.sin(h); c.fillStyle = 'rgba(6,20,26,.42)'; c.beginPath(); c.arc(X, Y, r, 0, 7); c.fill(); c.strokeStyle = 'rgba(141,255,185,.35)'; c.lineWidth = 1; c.stroke(); c.beginPath(); c.arc(X, Y, r / 2, 0, 7); c.stroke();
+    const c = this.x, r = Math.min(44, this.h * .115), X = s.l + 14 + r, Y = s.t + 10 + r, j = g.player, k = r / (g.strike ? 48000 : 26000), h = Math.atan2(j.f.x, -j.f.z), C = Math.cos(h), S = Math.sin(h); c.fillStyle = 'rgba(6,20,26,.42)'; c.beginPath(); c.arc(X, Y, r, 0, 7); c.fill(); c.strokeStyle = 'rgba(141,255,185,.35)'; c.lineWidth = 1; c.stroke(); c.beginPath(); c.arc(X, Y, r / 2, 0, 7); c.stroke();
     const dot = (o, col, z, sq) => { let x = o.x - j.pos.x, n = -(o.z - j.pos.z), a = (x * C - n * S) * k, b = (x * S + n * C) * k, l = Math.hypot(a, b); if (l > r - 3) { a *= (r - 3) / l; b *= (r - 3) / l; } c.fillStyle = col; if (sq) c.fillRect(X + a - z, Y - b - z, 2 * z, 2 * z); else { c.beginPath(); c.arc(X + a, Y - b, z, 0, 7); c.fill(); } };
-    c.save(); c.beginPath(); c.arc(X, Y, r, 0, 7); c.clip(); for (const q of g.ships) { const st = q.radar.state; if (st === 'SEARCH') continue; const x = q.pos.x - j.pos.x, n = j.pos.z - q.pos.z, a = X + (x * C - n * S) * k, b = Y - (x * S + n * C) * k; c.strokeStyle = st === 'LOCK' ? R : A; c.lineWidth = st === 'LOCK' ? 1.8 : 1; c.beginPath(); c.arc(a, b, 11000 * k, 0, 7); c.stroke(); this.line(X, Y, a, b); } c.restore();
-    dot(g.base, '#7ec8ff', 3, true); for (const q of g.seen || []) dot(q.h.pos, q.h === g.target ? '#fff' : q.h.kind ? R : A, q.h.big ? 3 : 2.2, q.h.isShip); for (const m of g.incoming || []) dot(m.pos, R, 2); c.fillStyle = G; c.beginPath(); c.moveTo(X, Y - 5); c.lineTo(X - 3.5, Y + 4); c.lineTo(X + 3.5, Y + 4); c.fill(); c.lineWidth = 1.6;
+    c.save(); c.beginPath(); c.arc(X, Y, r, 0, 7); c.clip(); for (const q of g.ships) { const st = q.radar.state; if (st === 'SEARCH') continue; const x = q.pos.x - j.pos.x, n = j.pos.z - q.pos.z, a = X + (x * C - n * S) * k, b = Y - (x * S + n * C) * k; c.strokeStyle = st === 'LOCK' ? R : A; c.lineWidth = st === 'LOCK' ? 1.8 : 1; if (!g.strike) { c.beginPath(); c.arc(a, b, 11000 * k, 0, 7); c.stroke(); } this.line(X, Y, a, b); } c.restore();
+    dot(g.base, B, 3, true); if (g.strike) { for (const s of g.strike.alive) dot(s.pos, s === g.strike.shipT ? '#fff' : s.out ? DIM : R, 2.4, true); for (const w of g.strike.wings) if (w.airborne) dot(w.jet.pos, B, 1.8); } for (const q of g.seen || []) dot(q.h.pos, q.h === g.target ? '#fff' : q.h.kind ? R : A, q.h.big ? 3 : 2.2, q.h.isShip); for (const m of g.incoming || []) dot(m.pos, R, 2); c.fillStyle = G; c.beginPath(); c.moveTo(X, Y - 5); c.lineTo(X - 3.5, Y + 4); c.lineTo(X + 3.5, Y + 4); c.fill(); c.lineWidth = 1.6;
   }
   _status(g, s) {
     const c = this.x, X = s.l + 14 + 2 * Math.min(44, this.h * .115) + 12, j = g.player; let y = s.t + 18; const bar = (n, f, col) => { this.text(n, X, y, 11, '#e6f4ee', 'left'); c.fillStyle = 'rgba(6,20,26,.5)'; c.fillRect(X + 58, y - 3, 62, 6); c.fillStyle = f < .35 ? R : f < .7 ? A : col; c.fillRect(X + 58, y - 3, 62 * clamp(f, 0, 1), 6); y += 16; };
-    bar('機體', j.hp / j.maxHp, G); for (const q of g.sites) bar(q.name, q.hp / q.maxHp, '#7ec8ff'); this.text(`第 ${g.wave} / 3 波　剩 ${g.hostiles().filter(h => !h.kind).length + g.ships.length}　機 ${g.lives}`, X, y, 11, '#e6f4ee', 'left');
+    bar('機體', j.hp / j.maxHp, G); for (const q of g.sites) bar(q.name, q.hp / q.maxHp, '#7ec8ff'); if (g.strike) return this._flights(g, X, y, s); this.text(`第 ${g.wave} / 3 波　剩 ${g.hostiles().filter(h => !h.kind).length + g.ships.length}　機 ${g.lives}`, X, y, 11, '#e6f4ee', 'left');
+  }
+  // fleet strike: score of both sides, then the last radio calls below the radar
+  _flights(g, X, y, s) {
+    const S = g.strike, c = this.x, cv = S.ships[0], f = cv.hp / cv.maxHp, [up, all] = S.radars(), W = '#e6f4ee', n = r => S.wings.filter(w => w.role === r && w.alive).length + (S.role === r && !g.dead ? 1 : 0); this.text('山東艦', X, y, 11, W, 'left'); c.fillStyle = 'rgba(6,20,26,.5)'; c.fillRect(X + 58, y - 3, 62, 6); c.fillStyle = R; c.fillRect(X + 58, y - 3, 62 * clamp(f, 0, 1), 6);
+    this.text(`敵艦 ${S.alive.length}/7　雷達 ${up}/${all}　殲-15 ${g.jets.length}`, X, y + 16, 11, W, 'left'); this.text(`壓制 ${n('SEAD')}/5　反艦 ${n('SEA')}/5　隊友${!S.engaged ? '編隊中' : S.order === 'HOLD' ? '待命' : '攻擊'}`, X, y + 32, 11, B, 'left');
+    if (g.trip.computer) return; let Y = s.t + 10 + 2 * Math.min(44, this.h * .115) + 18; Y = Math.max(Y, y + 52); for (const [t, q] of S.log.slice().reverse()) if (S.clock - t < 7) { this.text(q, s.l + 14, Y, 11, 'rgba(214,232,240,.9)', 'left', 400); Y += 15; }
+  }
+  // names and state of ships and wingmen where they are in the picture
+  _fleet(g, cam, cx) {
+    const S = g.strike, c = this.x, j = g.player, { w, h } = this, used = []; for (const q of S.wings) if (q.airborne) { const d = q.jet.pos.distanceTo(j.pos); if (d > 9000) continue; const p = this.spot(q.jet.pos, cam); if (p.back) continue; c.strokeStyle = B; this.line(p.x - 5, p.y - 11, p.x, p.y - 16, p.x + 5, p.y - 11); if (d < 3500) this.text(q.name, p.x, p.y - 25, 10, B); }
+    for (const s of [...S.alive].sort((a, b) => (b === S.shipT) - (a === S.shipT))) {
+      const d = s.pos.distanceTo(j.pos), sel = s === S.shipT; if (d > 80000 && !sel) continue; const p = this.spot(V().copy(s.pos).setY(s.c.deck + 12), cam), col = sel ? A : s.out ? DIM : R, off = p.back || p.x < 40 || p.x > w - 40 || p.y < 30 || p.y > h - 30; if (off) { if (!sel) continue; const v = V().copy(s.pos).sub(j.pos).applyQuaternion(cam.quaternion.clone().invert()), a = Math.atan2(v.x, v.y), X = cx + Math.sin(a) * Math.min(w * .3, 230), Y = h * .47 - Math.cos(a) * h * .25; c.save(); c.translate(X, Y); c.rotate(a); c.fillStyle = A; c.beginPath(); c.moveTo(0, -9); c.lineTo(-6, 5); c.lineTo(6, 5); c.fill(); c.restore(); this.text(`${s.name} ${(d / 1000).toFixed(0)} 公里`, X, Y + 18, 11, A); continue; }
+      c.strokeStyle = col; c.lineWidth = sel ? 2 : 1.2; c.strokeRect(p.x - 7, p.y - 5, 14, 10); c.lineWidth = 1.6; if (!sel && (used.some(u => Math.abs(u[0] - p.x) < 62 && Math.abs(u[1] - p.y) < 34))) continue; used.push([p.x, p.y]); this.text(sel ? `${s.name}　${(d / 1000).toFixed(0)} 公里` : s.name, p.x, p.y + 16, sel ? 12 : 10, col);
+      if (sel) { const lim = asmRange(j), st = !s.c.radar ? '沒有雷達' : s.out ? '雷達失效' : s.jam > .3 ? '雷達受干擾' : '雷達運作中'; this.text(st, p.x, p.y + 30, 10, s.out ? DIM : s.jam > .3 ? B : A); this.text(!j.n.asm ? `${ARM[j.arm]} 用完，返航補彈` : d < lim ? `${ARM[j.arm]} 可發射` : `射程 ${(lim / 1000).toFixed(0)} 公里`, p.x, p.y - 15, 11, j.n.asm && d < lim ? R : A); }
+    }
   }
   _msg(g, cx) { if (g.msg) this.text(g.msg.s, cx, this.my, 16, g.msg.bad ? A : '#eafff3', 'center', 700); if (g.trip.label && g.trip.computer) this.text(g.trip.label, cx, this.my + 21, 12, DIM); }
   _gates(g, cam, cx) {

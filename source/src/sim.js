@@ -18,6 +18,10 @@ export const JETS = {
   F35: { name: 'F-35C 閃電 II', role: '匿蹤艦載機', radar: 70000, sig: .48, srm: 2, lrm: 4, asm: 0, man: .92, pitch: .94, roll: .93, yaw: .93, g: 7.5, mass: 21200, wing: 62.1, dry: 125000, wet: 191000, lift: 1.05, cd0: .02, wave: 1.25, ind: 1.35, lim: 28, crit: 32, mach: 1.6, vmax: .9, ab: 12, abr: 12, vref: 142, vrot: 150 },
   F18: { name: 'F/A-18E 超級大黃蜂', role: '艦載多用途', radar: 56000, sig: .92, srm: 2, lrm: 6, asm: 0, man: .98, pitch: 1.02, roll: .98, yaw: .98, g: 7.5, mass: 21320, wing: 46.5, dry: 115600, wet: 195800, lift: 1.12, cd0: .021, wave: 1.25, ind: 1, lim: 30, crit: 34, mach: 1.6, vmax: .9, ab: 13, abr: 11, vref: 138, vrot: 145 },
 };
+Object.assign(JETS, {
+  EA18G: { ...JETS.F18, name: 'EA-18G 咆哮者', role: '電子作戰', sig: 1, srm: 0, lrm: 2, gun: 0, roll: .86, cd0: .0285, mass: 23900 },
+  J15: { name: '殲-15 飛鯊', role: '敵方艦載機', radar: 55000, sig: 1.1, srm: 4, lrm: 8, asm: 0, man: .92, pitch: .94, roll: .92, yaw: .92, g: 8, mass: 25500, wing: 67.84, dry: 150000, wet: 245000, lift: 1.08, cd0: .021, wave: .8, ind: 1.02, lim: 28, crit: 32, mach: 2.2, vmax: .95, ab: 13, abr: 12, vref: 148, vrot: 155 },
+});
 export const BOMBERS = {
   B52: { name: 'B-52', speed: 310, hp: 220, range: 5200, bombs: 4, sig: 1.35, alt: [4200, 6100], dmg: 32, cm: 8 },
   B1: { name: 'B-1B', speed: 455, hp: 165, range: 4700, bombs: 3, sig: 1.05, alt: [2700, 4700], dmg: 38, cm: 6 },
@@ -106,6 +110,7 @@ export class Jet extends Body {
 const SPEC = {      // speed, top, boost, sustain, boost s, motor s, life, damage, fuse, turn, terminal turn, range, coast drag, turn loss, terminal range
   SRM: [650, 1740, 900, 250, 2, 5.1, 12.5, 90, 20, 72, 108, 5000, 34, .105, 1800], LRM: [820, 2240, 820, 300, 2.4, 8.6, 31, 100, 26, 30, 52, 15000, 25, .085, 5600],
   JSOW: [450, 600, 0, 0, 0, 0, 240, 215, 32, 9, 20, 90000, 0, 0, 4000],      // AGM-154C-1: no motor, see glide()
+  HARM: [700, 1500, 420, 110, 2.6, 9, 75, 45, 34, 22, 34, 62000, 9, .05, 6000],      // AGM-88: small warhead, a hit takes the ship's radar out
   ASM: [310, 520, 150, 55, 3, 16, 90, 165, 34, 12, 20, 38000, 8, .025, 4500], SSM: [240, 290, 60, 20, 1.5, 400, 200, 24, 45, 10, 20, 45000, 0, .01, 3000],
 };
 export class Missile {
@@ -131,6 +136,7 @@ export class Missile {
       const r = t1.copy(T.pos).sub(this.pos), d = r.length(); if (d < this.fuse + this.speed * dt * .5) return T === this.target ? 'hit' : 'miss';
       const lr = this.kind === 'LRM', go = Math.min(lr ? 7 : 2.4, d / Math.max(lr ? 760 : 620, this.speed)), lead = lr ? (d > this.term ? .68 : .42) : d > this.term ? .46 : .3;
       if (T.vd) r.addScaledVector(T.vd, T.speed * (T.scale ?? 1) * go * lead); else if (T.v) r.addScaledVector(T.v, go * lead);
+      if (this.kind === 'HARM' && d > 14000) r.y += Math.min(1650, (d - 14000) * .12 + 280);
       if (lr && d > 8500) r.y += Math.min(1650, (d - 8500) * .12 + 280);
       if ((this.kind === 'ASM' || this.kind === 'SSM') && d > this.term * .35) { r.y = d * clamp(((this.kind === 'ASM' ? 22 : 18) - this.pos.y) / Math.min(d, 1300), -.26, .06); }
       r.normalize(); const ang = Math.acos(clamp(r.dot(this.f), -1, 1)), max = (d < this.term ? this.t1 : this.t0) / 57.3 * clamp(this.speed / (this.top * .62), .48, 1) * dt * (this.age < .35 ? .25 : 1);
@@ -156,21 +162,22 @@ export class Missile {
 
 // Weapon loadouts of the carrier fighters: AIR air superiority, SEA anti-ship. "asm" counts either anti-ship weapon.
 export const LOADS = {
-  F35: { AIR: { srm: 2, lrm: 4, asm: 0 }, SEA: { srm: 2, lrm: 2, asm: 2, arm: 'JSOW' } },
-  F18: { AIR: { srm: 2, lrm: 10, asm: 0 }, SEA: { srm: 2, lrm: 2, asm: 4, arm: 'ASM' } },
+  F35: { AIR: { srm: 2, lrm: 4, asm: 0 }, SEA: { srm: 2, lrm: 2, asm: 2, arm: 'JSOW' }, SEAD: { srm: 2, lrm: 2, asm: 2, arm: 'HARM' } },
+  F18: { AIR: { srm: 2, lrm: 10, asm: 0 }, SEA: { srm: 2, lrm: 2, asm: 4, arm: 'ASM' }, SEAD: { srm: 2, lrm: 2, asm: 4, arm: 'HARM' } },
+  EA18G: { SEA: { srm: 0, lrm: 2, asm: 2, arm: 'HARM' }, SEAD: { srm: 0, lrm: 2, asm: 2, arm: 'HARM' } },
 };
-export const ROLES = { AIR: '制空', SEA: '制海' }, ARM = { ASM: 'AGM-84', JSOW: 'AGM-154' };
+export const ROLES = { AIR: '制空', SEA: '制海' }, ARM = { ASM: 'AGM-84', JSOW: 'AGM-154', HARM: 'AGM-88' };
 export const carry = (key, role) => LOADS[key]?.[role] || LOADS[key]?.AIR || JETS[key];
 // how far the anti-ship weapon reaches from here: the glide bomb lives on the height and speed it is released with
-export const asmRange = j => j.arm === 'JSOW' ? clamp(9 * .85 * (j.pos.y + ((j.speed * KNOT) ** 2 - 25600) / 19.62), 2500, 60000) : 38000;
+export const asmRange = j => j.arm === 'HARM' ? (j.pos.y < 3000 ? 26000 + 16000 * clamp((j.pos.y - 100) / 2900, 0, 1) : 42000 + 16000 * clamp((j.pos.y - 3000) / 6000, 0, 1)) : j.arm === 'JSOW' ? clamp(9 * .85 * (j.pos.y + ((j.speed * KNOT) ** 2 - 25600) / 19.62), 2500, 60000) : 38000;
 
 // One enemy fighter pilot: attack runs, overshoot, break, evade; shots are rationed by game.shotGap.
 export class Pilot {
   constructor(jet, anchor, slot) { this.j = jet; this.anchor = anchor; this.slot = slot; this.state = 'ATTACK'; this.t = 0; this.lockT = 0; this.side = pick([-1, 1]); this.bias = rnd(-60, 60); this.wait = rnd(2, 6); this.aim = null; this.think = 0; this.burst = 0; }
   update(G, dt) {
-    const j = this.j, P = G.player, to = V().copy(P.pos).sub(j.pos), d = to.length(), dir = to.clone().divideScalar(d || 1), front = j.f.dot(dir); j.cooldown(dt); this.t -= dt; this.wait -= dt;
-    let goal = null, gain = 1.5, sp = 480 + this.bias, limit = .6; const seen = !G.playerSafe && P.hp > 0;
-    const inc = G.missiles.find(m => m.mine && m.target === j && m.pos.distanceTo(j.pos) < (m.kind === 'LRM' ? 4200 : 1700));
+    const j = this.j, P = this.foe || G.player, me = P === G.player, to = V().copy(P.pos).sub(j.pos), d = to.length(), dir = to.clone().divideScalar(d || 1), front = j.f.dot(dir); j.cooldown(dt); this.t -= dt; this.wait -= dt;
+    let goal = null, gain = 1.5, sp = 480 + this.bias, limit = .6; const seen = (!me || !G.playerSafe) && P.hp > 0;
+    const inc = G.missiles.find(m => (this.blue ? !m.mine && !m.friend : m.mine || m.friend) && m.target === j && m.pos.distanceTo(j.pos) < (m.kind === 'LRM' ? 4200 : 1700));
     if (inc && this.state !== 'EVADE') { this.state = 'EVADE'; this.t = rnd(2.2, 3.6); this.side = pick([-1, 1]); if (Math.random() < .7) { const k = inc.kind === 'SRM' ? 'flare' : 'chaff'; if (j.n[k] > 0) { j.n[k]--; G.decoy(j, k === 'chaff'); } } }
     if (this.state !== 'ATTACK' && this.t <= 0) this.state = 'ATTACK';
     const right = V().crossVectors(j.vd, UP).normalize();
@@ -193,14 +200,14 @@ export class Pilot {
     j.thr = clamp(j.trim + (sp - j.speed) * .0035, .12, 1); if (j.speed > sp + 60) j.abCmd = false; else if (sp - j.speed > 130) j.abCmd = true;
     j.steer(goal.normalize(), gain, dt, limit); j.physics(dt); j.pos.y = Math.max(j.pos.y, G.world.height(j.pos.x, j.pos.z) + 25);
     // weapons
-    const sig = P.sig * (P.ab ? 1.18 : 1), ir = d < 4200 && front > .86, rad = d < 13500 * Math.min(1.1, .55 + sig * .5) && front > .8; this.locking = false;
+    const sig = P.sig * (P.ab ? 1.18 : 1), ir = d < 4200 && front > .86, rad = d < Math.min(this.sight || 1e9, 13500 * Math.min(1.1, .55 + sig * .5)) && front > .8; this.locking = false;
     if (seen && (ir || rad) && this.state === 'ATTACK') {
-      this.lockT += dt; this.locking = true;
-      if (this.lockT > (ir ? 2 : 3.6) && G.shotGap <= 0 && this.wait <= 0) { const k = ir && j.n.srm > 0 ? 'srm' : rad && d > 2500 && j.n.lrm > 0 ? 'lrm' : null; if (k) { j.n[k]--; this.wait = rnd(9, 15); this.lockT = 0; G.shotGap = G.gap; G.fire(j, k.toUpperCase(), P, false); } }
+      this.lockT += dt * (this.dull || 1); this.locking = true;
+      if (this.lockT > (ir ? 2 : 3.6) && (!me || G.shotGap <= 0) && this.wait <= 0) { const k = ir && j.n.srm > 0 ? 'srm' : rad && d > 2500 && j.n.lrm > 0 ? 'lrm' : null; if (k) { j.n[k]--; this.wait = rnd(9, 15); this.lockT = 0; if (me) G.shotGap = G.gap; const m = G.fire(j, k.toUpperCase(), P, false); if (this.blue) m.friend = true; else if (j.key === 'J15') m.mesh = k === 'srm' ? 'PL10' : 'PL15'; } }
     } else this.lockT = Math.max(0, this.lockT - dt * 2);
-    if (seen && d < 1100 && front > .95 && this.state === 'ATTACK') {      // one-second bursts at the lead point
+    if (seen && d < 1100 && front > .95 && !(this.blue && !j.n.gun) && this.state === 'ATTACK') {      // one-second bursts at the lead point
       this.trig = (this.trig ?? 0) + dt; this.burst -= dt; if (this.trig > 3.4) this.trig = 0;
-      if (this.trig < 1 && this.burst <= 0) { this.burst = .09; const e = .015, a = V().copy(P.pos).addScaledVector(P.vd, P.speed * P.scale * d / 1450).sub(j.pos).normalize(); if (a.dot(j.f) > .97) G.bullet(j, a.add(t1.set(rnd(-e, e), rnd(-e, e), rnd(-e, e))).normalize(), false); }
+      if (this.trig < 1 && this.burst <= 0) { this.burst = .09; const e = .015, a = V().copy(P.pos).addScaledVector(P.vd, P.speed * P.scale * d / 1450).sub(j.pos).normalize(); if (a.dot(j.f) > .97) G.bullet(j, a.add(t1.set(rnd(-e, e), rnd(-e, e), rnd(-e, e))).normalize(), false, me ? null : P); }
     }
   }
 }

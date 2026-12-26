@@ -75,8 +75,9 @@ def built(key, at=(0, 0, 0), uv=False):
 from control_surfaces import NAMES as SURF
 from gpu.world import LEGS
 LANDS = ("F22", "F16", "F15", "F35", "F18")
+PAINT = {"CARRIER": 2048, "SHANDONG": 2048, "J15": 1024, "FRIGATE": 1024, "E2D": 1024, "E2DDOME": 512, "E2DPROP": 256, "E2DGEAR": 512}      # models that keep only their paint, and its size
 zt = zipfile.ZipFile("assets/gpu/textures.zip")
-for key in ["F22", "F16", "F15", "F35", "F18", "B52", "B1", "B2", "CARRIER"]:
+for key in ["F22", "F16", "F15", "F35", "F18", "B52", "B1", "B2", "CARRIER", "SHANDONG", "J15", "FRIGATE", "E2D", "E2DDOME", "E2DPROP", "E2DGEAR"]:
     f = np.load(f"assets/gpu/{key}.npz"); v, idx, subs = f["v"], f["i"], f["s"]
     out, texs = [], {}
     P0, N0 = v["p"].astype(float), v["n"][:, :3] / 127.0
@@ -94,10 +95,11 @@ for key in ["F22", "F16", "F15", "F35", "F18", "B52", "B1", "B2", "CARRIER"]:
         index["models"].setdefault(key, {})["surf"] = {str(SURF.index(n)): h for n, h in T_["hinges"].items()}
         P0, N0 = v["p"].astype(float), v["n"][:, :3] / 127.0
     for si, (kind, a, n, t0, t1, t2) in enumerate(S):
-        if key == "F18" and kind == 1: continue
+        if key == "F18" and kind == 1 or key == "J15" and kind == 5: continue
         I = idx[a:a + n]
-        if key == "CARRIER": t1 = -1
-        for t, size in ((t0, 2048 if key == "CARRIER" else 1024), (t1, 1024), (t2, 512)):
+        if key in PAINT: t1 = -1
+        if key in PAINT and key not in ("CARRIER", "SHANDONG"): t2 = -1        # paint only
+        for t, size in ((t0, PAINT.get(key, 1024)), (t1, 1024), (t2, 512)):
             if t >= 0 and t not in texs:
                 im = Image.open(io.BytesIO(zt.read(f"{key}_{t}.jpg"))).convert("RGB"); s = min(1, size / max(im.size))
                 if s < 1: im = im.resize((round(im.width * s), round(im.height * s)), Image.LANCZOS)
@@ -122,10 +124,39 @@ for key in ["F22", "F16", "F15", "F35", "F18", "B52", "B1", "B2", "CARRIER"]:
     if hinges: index["models"].setdefault(key, {})["doors"] = hinges
     index["models"].setdefault(key, {})["parts"] = pack(key, out)
 
-for key, l in {"F22": 1, "F16": 1, "F15": 1, "F35": 1, "F18": 1, "B52": 1, "B1": 1, "B2": 1, "DESTROYER": 0, "FRIGATE": 0}.items():
+for key, l in {"F22": 1, "F16": 1, "F15": 1, "F35": 1, "F18": 1, "B52": 1, "B1": 1, "B2": 1}.items():
     d = np.load(f"assets/models/{key}.npz"); keep = ~np.isin(d[f"p{l}"], (1, 5))
     P, N, C, I = flat(d[f"v{l}"], d[f"f{l}"][keep], d[f"c{l}"][keep])
     index["models"].setdefault(key, {})["far"] = pack(key + "_far", [({}, P, N, None, C, I)])
+
+
+def simplified(key, faces, z_scale=None):
+    """Textured PC model -> vertex-coloured model with about this many triangles."""
+    import fast_simplification
+    f = np.load(f"assets/gpu/{key}.npz"); v, idx = f["v"], f["i"]; Ps, Cs = [], []
+    for kind, a, n, t, *_ in f["s"].tolist():
+        if kind == 2: continue
+        tri = idx[a:a + n].reshape(-1, 3); c = v["c"][tri, :3].astype(float).mean(1)
+        if t >= 0:
+            im = np.asarray(Image.open(io.BytesIO(zt.read(f"{key}_{t}.jpg"))).convert("RGB").resize((1024, 1024), Image.BOX), float); uv = v["uv"][tri].astype(float); smp = 0
+            for w in ((.6, .2, .2), (.2, .6, .2), (.2, .2, .6), (.34, .33, .33)):
+                u = (uv * np.array(w)[None, :, None]).sum(1) % 1; smp = smp + im[np.minimum((u[:, 1] * 1024).astype(int), 1023), np.minimum((u[:, 0] * 1024).astype(int), 1023)] / 4
+            c = smp * c / 255
+        Ps.append(v["p"][tri].astype(float)); Cs.append(c)
+    P, C = np.concatenate(Ps), np.concatenate(Cs); q, inv = np.unique(np.round(P.reshape(-1, 3), 3), axis=0, return_inverse=True); F = inv.reshape(-1, 3); ok = (F[:, 0] != F[:, 1]) & (F[:, 1] != F[:, 2]) & (F[:, 0] != F[:, 2]); F, C, src = F[ok], C[ok], P[ok]
+    from scipy.spatial import cKDTree
+    face = lambda T: (lambda n: n / np.maximum(1e-9, np.linalg.norm(n, axis=1))[:, None])(np.cross(T[:, 1] - T[:, 0], T[:, 2] - T[:, 0]))
+    size = np.ptp(q, axis=0).max() * .03; red = (C[:, 0] > 1.6 * C[:, 1]) & (C[:, 0] > 60) if key == "DESTROYER" else np.zeros(len(C), bool); Vs, Fs, Cs, base = [], [], [], 0      # the red bottom by itself keeps the waterline straight
+    for part in (red, ~red):
+        if not part.any(): continue
+        u, inv = np.unique(F[part], return_inverse=True); a, b = fast_simplification.simplify(q[u].astype(np.float32), inv.reshape(-1, 3).astype(np.int32), target_reduction=max(0., 1 - faces / len(F)), agg=4); T = a[b].astype(float)
+        _, i = cKDTree(np.c_[src[part].mean(1), face(src[part]) * size]).query(np.c_[T.mean(1), face(T) * size], k=1 if key == "DESTROYER" else [1, 2, 3, 4, 5]); Cs.append(C[part][i].reshape(len(b), -1, 3).mean(1)); Vs.append(a); Fs.append(b + base); base += len(a)      # colour: the nearest old triangles that face the same way
+    V2, F2, C = np.concatenate(Vs), np.concatenate(Fs), np.concatenate(Cs)
+    print(key, len(F), "->", len(F2)); return V2.astype(float), F2, C
+
+
+for key, n in {"J15": 6500, "DESTROYER": 15000}.items():
+    P, N, C, I = flat(*simplified(key, n)); index["models"].setdefault(key, {})["far"] = pack(key + "_far", [({}, P, N, None, C, I)])
 
 
 class Thing: pass
@@ -165,7 +196,8 @@ index["bays"] = {k: openings(LAYOUT[k]["bays"]) for k in ("F22", "F35")}
 index["wells"] = {"F18": openings(LAYOUT["F18"]["wells"])}
 index["racks"] = {k: {j: [[float(q) for q in s.pos] for s in LAYOUT[k][i] if s.bay] for i, j in (("SRM5", "SRM"), ("LRM15", "LRM"))} for k in ("F22", "F35")}
 index["racks"]["F35SEA"] = {j: [[float(q) for q in s.pos] for s in layout("F35", "SEA")[i]] for i, j in (("LRM15", "LRM"), ("AGM154", "ASM"))}
-KIT = [f"BAY:{k}:{b['name']}" for k in index["bays"] for b in index["bays"][k]] + "LOADER LARM LTABLE TRAILER TRUCK HOOK JBD AIM120 AIM9 AGM84 GLIDEWING CIWSBASE CIWSDECK CIWSGUN".split() + [f"CREW:{c}:{p}" for c, ps in
+index["racks"]["F35SEAD"] = index["racks"]["F35SEA"]
+KIT = [f"BAY:{k}:{b['name']}" for k in index["bays"] for b in index["bays"][k]] + "LOADER LARM LTABLE TRAILER TRUCK HOOK JBD AIM120 AIM9 AGM84 GLIDEWING CIWSBASE CIWSDECK CIWSGUN AGM88 PL15 PL10 ALQ99 ALQ218 TANK480 SHIPSAM SHIP901 J15GEAR".split() + [f"CREW:{c}:{p}" for c, ps in
     {"red": "stand work", "olive": "stand work", "brown": "stand work", "green": "kneel", "yellow": "stand up up2 wave point"}.items() for p in ps.split()]
 def painted(key):
     """A textured model with its picture sampled at the corners, so that it can use the plain kit material."""
@@ -208,7 +240,7 @@ Image.open("assets/gpu/terrain_mask.png").convert("RGB").resize((512, 512), Imag
 im = Image.open("assets/gpu/detail.png"); w = Image.merge("RGB", im.split()[:3]); w.save(OUT + "/tex/detail.png")
 
 z = zipfile.ZipFile("assets/audio/fx/sounds.zip")
-for n in "ext_idle ext_mil ext_ab int_mil wind_low gun_loop gun_tail missile_launch missile_pass blast_near_0 blast_far_0 blast_kill crash flare_0 enemy_lock warning altitude_warning lock_seeking lock_solid reload gear tyre roll scramble_alarm burner_light asm_launch jsow_release ship_hit ship_sink ciws".split():
+for n in "ext_idle ext_mil ext_ab int_mil wind_low gun_loop gun_tail missile_launch missile_pass blast_near_0 blast_far_0 blast_kill crash flare_0 enemy_lock warning altitude_warning lock_seeking lock_solid reload gear tyre roll scramble_alarm burner_light asm_launch jsow_release ship_hit ship_sink ciws jammer hawkeye klaxon radio".split():
     rate = "24000" if n in ("ext_idle", "ext_mil", "int_mil", "wind_low", "roll") else "32000"
     subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-i", "pipe:0", "-ac", "1", "-ar", rate, "-c:a", "libmp3lame", "-b:a", "64k", f"{OUT}/snd/{n}.mp3"], input=z.read(n + ".ogg"), check=True)
 json.dump(index, open(OUT + "/index.json", "w"), separators=(",", ":"))

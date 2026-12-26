@@ -245,7 +245,12 @@ export class World {
   }
 
   // ---------------------------------------------------------------- objects
-  async aircraft(key, near = true, own = false, role = 'AIR') { await A.loadKit(); const [f, m] = await Promise.all([A.farModel(key), near && A.index.models[key].parts?.length ? A.model(key) : null]); return new Craft(this, key, f, m, own, role); }
+  async aircraft(key, near = true, own = false, role = 'AIR') { await A.loadKit(); const [f, m] = await Promise.all([A.farModel(key), near && A.index.models[A.body(key)].parts?.length ? A.model(key) : null]); return new Craft(this, key, f, m, own, role); }
+  // a ship of the enemy fleet, scaled to its class
+  async ship(s) {
+    await A.loadKit(); const g = new THREE.Group(), native = { DESTROYER: 155, FRIGATE: 134, SHANDONG: 305, SHIP901: 241 }[s.key]; if (s.key === 'SHANDONG' || s.key === 'FRIGATE') for (const p of await A.model(s.key)) g.add(new THREE.Mesh(p.geo, p.mat)); else if (s.key === 'SHIP901') { const m = A.kitMesh(s.key); m.castShadow = false; g.add(m); } else { const m = await A.farModel(s.key); g.add(new THREE.Mesh(m.geo, m.mat)); }
+    g.scale.setScalar(s.len / native); this.scene.add(g); return { g, update(p, q) { g.position.copy(p); g.quaternion.copy(q); }, dispose: () => this.scene.remove(g) };
+  }
   render(dt) {
     const u = this.uni; u.uTime.value += dt; this.dome.position.copy(this.cam.position); this.cam.updateMatrixWorld();
     if (this.rings) this._moveGround(); if (this.cl) this._clouds(dt);
@@ -269,7 +274,7 @@ const LEG_ROOM = { F22: [-.8, -.55, 9], F16: [-1.45, -.8, .75], F15: [-.45, -.8,
 const HOOK = { F35: [0, -1.05, -4.6], F18: [0, -1.7, -5.45] };
 export const NOZZLES = {
   F22: [[-.8, -1.02, -7.05, .5, .3], [.8, -1.02, -7.05, .5, .3]], F16: [[0, -1.1, -7.05, .46, .46]], F15: [[-.84, -.59, -8.15, .42, .42], [.84, -.59, -8.15, .42, .42]],
-  F35: [[0, -.52, -6.15, .5, .5]], F18: [[-.45, -1.06, -7.95, .34, .34], [.45, -1.06, -7.95, .34, .34]], B1: [-4.4, -3.05, 3.05, 4.4].map(x => [x, -3.36, -11.7, .56, .56]),
+  F35: [[0, -.52, -6.15, .5, .5]], J15: [[-1.3, -.88, -9.1, .46, .46], [1.3, -.88, -9.1, .46, .46]], F18: [[-.45, -1.06, -7.95, .34, .34], [.45, -1.06, -7.95, .34, .34]], B1: [-4.4, -3.05, 3.05, 4.4].map(x => [x, -3.36, -11.7, .56, .56]),
 };
 const pair = (x, y, z, roll = 0) => [[x, y, z, roll], [-x, y, z, -roll]];
 // F/A-18E: on the lower outer corner of each intake trunk, turned 45 degrees so that the fins pass on both sides of the corner
@@ -284,11 +289,15 @@ export const STATIONS = {
   F18: { SRM: pair(6.62, -.91, -2.1), LRM: [...cheek, ...pair(2, -1.76, -.7), ...pair(2.48, -1.76, -.7), ...pair(3.18, -1.76, -1.1), ...pair(3.66, -1.76, -1.1)], rack: [...pair(2.24, -1.6, -.7), ...pair(3.42, -1.6, -1.1)], pad: pair(1.247, -1.977, -2.4, Math.PI / 4), gun: [0, -.45, 8] },
 };
 const SEA = { F35: { LRM: pair(.58, -1.22, -.15), ASM: pair(.98, -1.13, -.17) }, F18: { LRM: cheek, rack: null, ASM: [...pair(2.24, -1.73, -.75), ...pair(3.42, -1.73, -1.05)] } };
-export const stations = (key, role) => role === 'SEA' && SEA[key] ? { ...STATIONS[key], ...SEA[key] } : STATIONS[key];
+// EA-18G from the wing tip inwards: ALQ-218 receiver, AGM-88, ALQ-99 jammer, 480 gallon tank, AIM-120 on the intake; the third jammer under the belly
+STATIONS.EA18G = { LRM: cheek, pad: STATIONS.F18.pad, ASM: pair(4.62, -1.62, -1.55), gun: STATIONS.F18.gun, fixed: [['ALQ218', pair(6.62, -.8, -2.35)], ['ALQ99', [...pair(3.42, -1.92, -1), [0, -2.42, -.6, 0]]], ['TANK480', pair(2.24, -1.98, -.7)]] };
+// J-15: 8 PL-15 and 4 PL-10
+STATIONS.J15 = { gun: [1.2, .1, 5], fixed: [['PL15', [[0, -.78, .6, 0], [0, -.78, -3.7, 0], ...pair(1.56, -1.86, -3.2), ...pair(3.36, -1.16, -2.3), ...pair(4.65, -1.16, -3.4)]], ['PL10', [...pair(7.42, -.62, -4.5), ...pair(5.95, -.86, -4)]]] };
+export const stations = (key, role) => (role === 'SEA' || role === 'SEAD') && SEA[key] ? { ...STATIONS[key], ...SEA[key] } : STATIONS[key];
 // the same with the exact places inside the weapon bays, for the crew and the cockpit display
-export const loading = (key, role) => ({ ...stations(key, role), ...A.index.racks[role === 'SEA' && A.index.racks[key + 'SEA'] ? key + 'SEA' : key] });
+export const loading = (key, role) => ({ ...stations(key, role), ...A.index.racks[A.index.racks[key + role] ? key + role : key] });
 const bombMat = new THREE.MeshStandardMaterial({ color: 0x2c3424, roughness: .6 }), bombGeo = new THREE.CapsuleGeometry(.24, 2.4, 4, 10).rotateX(Math.PI / 2), ssmGeo = new THREE.CapsuleGeometry(.28, 4.8, 4, 10).rotateX(Math.PI / 2), ssmMat = new THREE.MeshStandardMaterial({ color: 0x9a9c98, roughness: .5 });
-export const MISSILE = { SRM: 'AIM9', LRM: 'AIM120', ASM: 'AGM84', JSOW: 'AGM154' };
+export const MISSILE = { SRM: 'AIM9', LRM: 'AIM120', ASM: 'AGM84', JSOW: 'AGM154', HARM: 'AGM88', SHIPSAM: 'SHIPSAM', PL15: 'PL15', PL10: 'PL10' };
 const rackMat = new THREE.MeshStandardMaterial({ color: 0x8f9698, roughness: .7 }), rackGeo = new THREE.BoxGeometry(.56, .1, 2.3), railGeo = new THREE.BoxGeometry(.1, .3, 2.6), padGeo = new THREE.BoxGeometry(.1, .13, 1.3);
 export function missileMesh(kind, flying) { if (kind === 'JSOW' && flying) { const g = new THREE.Group(), w = A.kitMesh('GLIDEWING'); g.add(A.kitMesh('AGM154'), w); g.userData.wing = w; return g; } return MISSILE[kind] ? A.kitMesh(MISSILE[kind]) : kind === 'SSM' ? new THREE.Mesh(ssmGeo, ssmMat) : new THREE.Mesh(bombGeo, bombMat); }
 
@@ -321,10 +330,11 @@ function carve(mat, key, head, body, uniforms) {
 
 export class Craft {
   constructor(world, key, far, near, own = false, role = 'AIR') {
-    this.st = stations(key, role); this.role = role; this.arm = LOADS[key]?.[role]?.arm || 'ASM'; this.world = world; this.key = key; this.g = new THREE.Group(); this.gear = 0; this.far = new THREE.Mesh(far.geo, far.mat); this.g.add(this.far); this.own = own; this.mats = [];
+    this.st = stations(key, role); this.role = role; this.arm = LOADS[key]?.[role]?.arm || 'ASM'; this.world = world; this.kind = key; this.key = key = A.body(key); this.g = new THREE.Group(); this.gear = 0; this.nearD = 500; this.far = new THREE.Mesh(far.geo, far.mat); this.g.add(this.far); this.own = own; this.mats = [];
     this.near = new THREE.Group(); this.g.add(this.near); this.legs = []; this.doors = []; this.shut = []; this.pit = []; this.skin = []; this.stores = {}; this.flaps = []; world.scene.add(this.g);
     this.bays = own && A.index.bays[key] || []; this.bay = 0; this.cut = { uHole: { value: new THREE.Vector4() }, uA: { value: [0, 1, 2, 3].map(() => new THREE.Vector4()) }, uB: { value: [0, 1, 2, 3].map(() => new THREE.Vector4()) }, uN: { value: 0 }, uTol: { value: .3 } };
     if (near) this._near(near); this.has = !!near; this.near.visible = false; if (this.bays.length) this._bays(); const wells = near && own && A.index.wells[key]; if (wells) { this.cut.uTol.value = .13; this.wellN = wells.length; this.wellDoors = this._hang(wells); } if (near) for (const [L, geo, y] of [[this.st?.rack, rackGeo, 0], [key === 'F35' && this.st.SRM, railGeo, .11], [this.st?.pad, padGeo, 0]]) for (const p of L || []) { const b = new THREE.Mesh(geo, rackMat); b.position.set(p[0], p[1] + y, -p[2]); b.rotation.z = p[3] || 0; b.castShadow = true; this.near.add(b); } if (near && key === 'F18') this.setHook(0);
+    if (this.st?.fixed) { this.pods = new THREE.Group(); for (const [n, L] of this.st.fixed) for (const p of L) { const m = A.kitMesh(n); m.position.set(p[0], p[1], -p[2]); this.pods.add(m); } this.g.add(this.pods); if (key === 'J15') { this.wheels = A.kitMesh('J15GEAR'); this.g.add(this.wheels); } }
     this.plumes = (NOZZLES[key] || []).map(n => { const m = new THREE.Mesh(plumeGeo, plumeMat(world.q.plume)); m.position.set(n[0], n[1], -n[2]); m.userData.r = n; m.visible = false; m.renderOrder = 42; m.frustumCulled = false; m.material.uniforms.flat_.value = key === 'F22' ? 1 : 0; this.g.add(m); return m; });
   }
   _near(near) {
@@ -396,7 +406,7 @@ export class Craft {
     }
   }
   update(pos, quat, { gear = 0, burn = 0, thr = 0, inside = false, eye = null, surf = null } = {}) {
-    this.g.position.copy(pos); this.g.quaternion.copy(quat); const d = pos.distanceTo(this.world.cam.position), near = this.has && (d < 500 || inside);
+    this.g.position.copy(pos); this.g.quaternion.copy(quat); const d = pos.distanceTo(this.world.cam.position), near = this.has && (d < this.nearD || inside); if (this.pods) this.pods.visible = d < 1600; if (this.wheels) this.wheels.visible = gear > .5;
     this.near.visible = near; this.far.visible = !near;
     if (near) { this.g.updateMatrixWorld(); this.setGear(gear); for (const p of this.pit) p.visible = !inside && d < 60; if (this.glass) this.glass.visible = !inside; if (this.own) { const h = this.cut.uHole.value; if (inside && eye) h.set(eye[0], eye[1], eye[2], 1); else h.w = 0; } }
     if (surf && near) for (const f of this.flaps) f.o.quaternion.setFromAxisAngle(f.ax, -surf[f.i] / 57.3);

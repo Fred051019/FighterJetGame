@@ -2,8 +2,10 @@
 import * as THREE from 'three';
 
 const ROOT = new URL('assets/', document.baseURI).href;
-const VER = '?v=7';        // raise with every release (also in index.html) so browsers never mix old and new files
+const VER = '?v=8';        // raise with every release (also in index.html) so browsers never mix old and new files
 export let index = null;
+export const body = k => k === 'EA18G' ? 'F18' : k;      // the Growler shares the Super Hornet's airframe
+
 const texLoader = new THREE.TextureLoader();
 const cache = new Map();
 
@@ -46,14 +48,15 @@ function geometry(buf, m) {
   return g;
 }
 
-const LOOK = { F22: [.35, .5, .75], F18: [.1, .55, 1], B52: [0, .62, .9], B1: [0, .58, .8], B2: [0, .5, .55], CARRIER: [0, .85, .95] };
+const LOOK = { F22: [.35, .5, .75], F18: [.1, .55, 1], B52: [0, .62, .9], B1: [0, .58, .8], B2: [0, .5, .55], CARRIER: [0, .85, .95], SHANDONG: [0, .8, .95], FRIGATE: [0, .75, .95], J15: [.05, .6, .95], E2D: [0, .6, .95], E2DDOME: [0, .6, .95], E2DPROP: [0, .6, .95], E2DGEAR: [0, .7, .95] };
 
 export async function model(key) {
+  key = body(key);
   if (!cache.has('m' + key)) cache.set('m' + key, (async () => {
     const buf = await inflate(key + '.bin'), out = [];
     for (const p of index.models[key].parts) {
       const look = LOOK[key] || [1, 1, 1];
-      const mat = new THREE.MeshStandardMaterial({ metalness: look[0], roughness: look[1], vertexColors: 'c' in p.at });
+      const mat = new THREE.MeshStandardMaterial({ metalness: look[0], roughness: look[1], vertexColors: 'c' in p.at, side: key === 'J15' ? THREE.DoubleSide : THREE.FrontSide });      // the J-15's skin has patches wound the other way
       const white = look[2]; mat.color.setRGB(white, white, white);
       if (p.t0 >= 0) mat.map = await texture(`${key}_${p.t0}.jpg`);
       if (p.t1 >= 0) mat.normalMap = await texture(`${key}_${p.t1}.jpg`, false);
@@ -74,11 +77,13 @@ export async function loadKit() {
 }
 export function kitMesh(name) { const m = new THREE.Mesh(kit[name][0], kitMat); m.castShadow = true; return m; }
 export async function pit(key) {
+  key = body(key);
   if (!cache.has('p' + key)) cache.set('p' + key, Promise.all([inflate('pit_' + key + '.bin'), texture('panel.jpg')]).then(([b, print]) => ({ print, parts: index.pit[key].map(p => ({ part: p.part, geo: geometry(b, p) })) })));
   return cache.get('p' + key);
 }
 const farMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .55, metalness: .05 });
 export async function farModel(key) {
+  key = body(key); if (!index.models[key].far) return model(key);
   if (!cache.has('f' + key)) cache.set('f' + key, inflate(key + '_far.bin').then(b => ({ geo: geometry(b, index.models[key].far[0]), mat: farMat })));
   return cache.get('f' + key);
 }
