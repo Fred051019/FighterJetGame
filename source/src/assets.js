@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 
 const ROOT = new URL('assets/', document.baseURI).href;
-const VER = '?v=4';        // raise with every release (also in index.html) so browsers never mix old and new files
+const VER = '?v=5';        // raise with every release (also in index.html) so browsers never mix old and new files
 export let index = null;
 const texLoader = new THREE.TextureLoader();
 const cache = new Map();

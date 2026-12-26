@@ -1,0 +1,4 @@
+// wheels and doors half way, seen from below and the side
+module.exports = async ({ p, shot, begin }) => { const K = process.env.JET; await begin(K === 'F35' || K === 'F18' ? 2 : 0, K);
+  await p.evaluate(() => { const g = VD.game; g.waves = g.enemies = () => {}; g.jets.length = 0; g.trip.phase = null; g.trip.gear = () => window.gr; g.say = () => {}; for (const q of ['#play', '#hud']) document.querySelector(q).style.display = 'none'; });
+  for (const gr of [0, .25, .5, .75, 1]) { await p.evaluate(gr => { const g = VD.game, j = g.player; window.gr = gr; j.gear = gr; j.pos.set(3000, 1500, -3000); j.q.identity(); j.axes(); j.burn = j.thr = 0; g.fly = () => {}; g.cut = 0; const o = VD.orbit(); VD.setView('orbit'); o.on = true; o.a = 2.5; o.e = -.45; o.d = 13; o.back = 9; for (let i = 0; i < 2; i++) VD.step(1 / 60); }, gr); await shot(K + '_' + gr * 100); } };

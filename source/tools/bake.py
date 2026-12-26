@@ -72,6 +72,8 @@ def built(key, at=(0, 0, 0), uv=False):
     return out
 
 
+from control_surfaces import NAMES as SURF
+LANDS = ("F22", "F16", "F15", "F35", "F18")
 zt = zipfile.ZipFile("assets/gpu/textures.zip")
 for key in ["F22", "F16", "F15", "F35", "F18", "B52", "B1", "B2", "CARRIER"]:
     f = np.load(f"assets/gpu/{key}.npz"); v, idx, subs = f["v"], f["i"], f["s"]
@@ -84,6 +86,12 @@ for key in ["F22", "F16", "F15", "F35", "F18", "B52", "B1", "B2", "CARRIER"]:
     if key in gear.DOORS:       # legs, doors and wells are already sorted by the PC project's tools/build_gear.py
         with np.load("assets/gpu/gear.npz") as z:
             G = json.loads(str(z["table"]))[key]; idx = z[key + "_i"]; S = z[key + "_s"].tolist(); hinges = G["hinges"]; v = v.copy(); v["c"][z[key + "_w"], :3] = 214; v["c"][z[key + "_d"], :3] = (92, 89, 84)
+    if key in LANDS:      # control surfaces, cut out by the PC project's tools/build_surfaces.py
+        with np.load("assets/gpu/surfaces.npz") as z:
+            T_ = json.loads(str(z["table"]))[key]; v = np.concatenate([v, z[key + "_v"]]); idx = z[key + "_i"]; S = z[key + "_s"].tolist()
+        if G: G["labels"] = T_["labels"]
+        index["models"].setdefault(key, {})["surf"] = {str(SURF.index(n)): h for n, h in T_["hinges"].items()}
+        P0, N0 = v["p"].astype(float), v["n"][:, :3] / 127.0
     for si, (kind, a, n, t0, t1, t2) in enumerate(S):
         if key == "F18" and kind == 1: continue
         I = idx[a:a + n]
@@ -99,13 +107,8 @@ for key in ["F22", "F16", "F15", "F35", "F18", "B52", "B1", "B2", "CARRIER"]:
             l = G["labels"][str(a)]
             if l == "none": continue
             groups = {l: tri}
-        if key == "F22" and si == 0:        # thrust-vectoring flaps: upper and lower, right and left
-            lab = gear.pieces(P0, tri); own = np.full(len(tri), -1)
-            for q in np.unique(lab):
-                p = P0[tri[lab == q]].reshape(-1, 3); lo, hi = p.min(0), p.max(0)
-                if lo[2] > -7.8 and hi[2] < -6.2 and (hi[1] < -1.3 or lo[1] > -1.1) and np.ptp(p[:, 0]) > .5: own[lab == q] = (0 if lo[1] > -1.1 else 1) + (0 if lo[0] > 0 else 2)
-            assert set(own) == {-1, 0, 1, 2, 3}
-            groups = {None if q < 0 else f"n{q}": tri[own == q] for q in np.unique(own)}
+        if kind in (0, 3) and key in LANDS:
+            own = v["n"][tri[:, 0], 3]; groups = {None if q == 0 else f"s{q - 1}": tri[own == q] for q in np.unique(own)}
         for leg, T in groups.items():
             if not len(T): continue
             P, N, J = flip(P0, N0, T.ravel()); P, N, U, C, J = compact(P, N, v["uv"].astype(np.float32), v["c"][:, :3], J)
@@ -115,7 +118,7 @@ for key in ["F22", "F16", "F15", "F35", "F18", "B52", "B1", "B2", "CARRIER"]:
         for leg, name, at in ((0, "N", (0, -1.05, 4.75)), (1, "R", (1.35, -.95, -1.75)), (2, "L", (-1.35, -.95, -1.75))):
             for m in built("P:LEG:" + name, at): out.append((dict(kind=1, leg=f"l{leg}", t0=-1, t1=-1, t2=-1), *m[1:]))
         for m in built("P:LEG:W"): out.append((dict(kind=1, leg="bay", t0=-1, t1=-1, t2=-1), *m[1:]))
-        for x, y, z, h, L, deg in ((.345, -1.84, 4.7, .36, 1.7, -66), (.97, -2.02, -1.7, .50, 1.7, -82)):
+        for x, y, z, h, L, deg in ((.345, -1.84, 5.0, .36, 2.3, -66), (1.17, -1.70, -3.2, .56, 2.0, -54)):
             for sg in (1, -1):
                 m = parts.Mesh(); m.box((sg * x, y - h / 2, z), (.03, h, L), (88, 91, 90))
                 out.append((dict(kind=1, leg=f"d{len(hinges)}", t0=-1, t1=-1, t2=-1), *arrays(m.done()[0])[1:])); hinges.append(dict(axis=2, p=[sg * x, y], a=deg * sg, ajar=False))

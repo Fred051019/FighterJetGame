@@ -1,0 +1,5 @@
+// control surfaces of one aircraft (env JET): neutral, pull, roll right, landing; seen from behind
+module.exports = async ({ p, shot, begin }) => { const K = process.env.JET; await begin(K === 'F35' || K === 'F18' ? 2 : 0, K);
+  await p.evaluate(() => { const g = VD.game; g.waves = g.enemies = () => {}; g.jets.length = 0; g.trip.phase = null; g.trip.gear = () => window.gr; g.say = () => {}; document.querySelector('#play').style.display = document.querySelector('#hud').style.display = 'none'; });
+  for (const [n, s, gr, ang] of [['a', [0, 0, 0], 0, .5], ['b', [1, 0, 0], 0, .5], ['c', [0, 1, 0], 0, .5], ['d', [0, 0, 0], 1, .5], ['e', [1, 1, 1], 0, -.4]]) {
+    await p.evaluate(([s, gr, ang]) => { const g = VD.game, j = g.player; window.gr = gr; j.gear = gr; j.pos.set(3000, 1500, -3000); j.q.identity(); j.axes(); j.stick = s; j.tv = s[0] * .3; j.tr = s[1] * .1; j.aoa = 3; j.qd = 9300; j.surf = null; j.burn = j.thr = 0; g.fly = () => {}; g.cut = 0; const o = VD.orbit(); VD.setView('orbit'); o.on = true; o.a = ang; o.e = .42; o.d = 14; o.back = 9; VD.step(1 / 60); VD.step(1 / 60); }, [s, gr, ang]); await shot(K + '_' + n); } };

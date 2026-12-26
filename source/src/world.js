@@ -319,7 +319,7 @@ export class Craft {
     this.plumes = (NOZZLES[key] || []).map(n => { const m = new THREE.Mesh(plumeGeo, plumeMat(world.q.plume)); m.position.set(n[0], n[1], -n[2]); m.userData.r = n; m.visible = false; m.renderOrder = 42; m.frustumCulled = false; m.material.uniforms.flat_.value = key === 'F22' ? 1 : 0; this.g.add(m); return m; });
   }
   _near(near) {
-    const hinge = LEGS[this.key], piv = {}, defs = A.index.models[this.key].doors || [], hung = {};
+    const hinge = LEGS[this.key], piv = {}, defs = A.index.models[this.key].doors || [], hung = {}, surf = {};
     for (const p of near) {
       let mat = p.mat; if (this.own && p.kind !== 2) { mat = p.mat.clone(); this.mats.push(mat); carve(mat, 'skin', 'uniform vec4 uHole, uA[4], uB[4]; uniform int uN;\n', 'for (int i = 0; i < 4; i++) if (i < uN && inBox(uA[i], uB[i])) discard;\nif (uHole.w > .5 && length((vO - uHole.xyz) * vec3(1.45, vO.y < uHole.y ? .8 : 1.6, vO.z < uHole.z ? .62 : .60)) < 1.) discard;', this.cut); }
       const m = new THREE.Mesh(p.geo, mat); m.castShadow = p.kind < 2 || p.kind === 4; m.receiveShadow = p.kind < 2; const L = p.leg || '', i = +L.slice(1);
@@ -333,8 +333,9 @@ export class Craft {
       } else if (p.kind === 1 && L[0] === 'd') {
         if (!hung[i]) { const d = defs[i], o = new THREE.Group(); if (d.axis === 2) o.position.set(d.p[0], d.p[1], 0); else o.position.set(0, d.p[0], -d.p[1]); hung[i] = { o, axis: d.axis, a: d.a * Math.PI / 180, ajar: d.ajar, leg: d.leg, at: o.position.clone(), slide: d.slide }; this.near.add(o); this.doors.push(hung[i]); }
         m.position.copy(hung[i].o.position).negate(); hung[i].o.add(m);
-      } else if (L[0] === 'n') {      // F-22 thrust-vectoring flaps, hinged at their front edge
-        const o = new THREE.Group(); o.position.set(0, i & 1 ? -1.5 : -.79, 6.25); m.position.copy(o.position).negate(); o.add(m); this.near.add(o); this.flaps.push({ o, low: i & 1, side: i & 2 ? -1 : 1 }); this.skin.push(m);
+      } else if (L[0] === 's') {      // control surface or nozzle flap, turned about its own hinge line (axis mirrored like the legs)
+        if (!surf[i]) { const h = A.index.models[this.key].surf[i], o = new THREE.Group(); o.position.set(h.p[0], h.p[1], -h.p[2]); surf[i] = { o, i, ax: V(h.a[0], h.a[1], -h.a[2]) }; this.near.add(o); this.flaps.push(surf[i]); }
+        m.position.copy(surf[i].o.position).negate(); surf[i].o.add(m);
       } else { this.near.add(m); if (p.kind === 1) { m.userData.gear = L === 't' ? 2 : 1; this.shut.push(m); } if (p.kind === 4) { m.userData.gear = 0; this.shut.push(m); } if (p.kind === 5) this.pit.push(m); else if (p.kind !== 2) this.skin.push(m); else this.glass = m; }
     }
   }
@@ -379,13 +380,13 @@ export class Craft {
       L.forEach((m, i) => m.visible = i < n[kind] || !!fresh?.has(kind + i));
     }
   }
-  update(pos, quat, { gear = 0, burn = 0, thr = 0, inside = false, eye = null, tv = 0, tr = 0 } = {}) {
+  update(pos, quat, { gear = 0, burn = 0, thr = 0, inside = false, eye = null, surf = null } = {}) {
     this.g.position.copy(pos); this.g.quaternion.copy(quat); const d = pos.distanceTo(this.world.cam.position), near = this.has && (d < 500 || inside);
     this.near.visible = near; this.far.visible = !near;
     if (near) { this.g.updateMatrixWorld(); this.setGear(gear); for (const p of this.pit) p.visible = !inside && d < 60; if (this.glass) this.glass.visible = !inside; if (this.own) { const h = this.cut.uHole.value; if (inside && eye) h.set(eye[0], eye[1], eye[2], 1); else h.w = 0; } }
-    for (const f of this.flaps) f.o.rotation.x = -(tv + tr * f.side) + (f.low ? 1 : -1) * .07 * burn;
+    if (surf && near) for (const f of this.flaps) f.o.quaternion.setFromAxisAngle(f.ax, -surf[f.i] / 57.3);
     const mil = Math.max(burn, thr), show = mil > .05 && d < (burn > .03 ? 5000 : 300) && !inside, W = this.world, thin = 1 - Math.exp(-Math.max(0, pos.y) / 9000);
-    for (const p of this.plumes) { p.visible = show; if (!show) continue; const r = p.userData.r, u = p.material.uniforms, R = Math.sqrt(r[3] * r[4]); const pt = this.flaps.length ? tv + tr * Math.sign(r[0]) : 0; p.rotation.x = -pt; p.position.set(r[0], r[1] + Math.sin(pt) * .9, -r[2]); p.scale.set(r[3], r[4], (5 + 10 * burn) * R * 1.8 * (.45 + .55 * mil) * (1 + .5 * thin)); u.burn.value = burn; u.mil.value = mil; u.thin.value = thin; u.t.value = W.uni.uTime.value;
+    for (const p of this.plumes) { p.visible = show; if (!show) continue; const r = p.userData.r, u = p.material.uniforms, R = Math.sqrt(r[3] * r[4]); const pt = surf && this.key === 'F22' ? -(r[0] > 0 ? surf[10] + surf[12] : surf[11] + surf[13]) / 114.6 : 0; p.rotation.x = -pt; p.position.set(r[0], r[1] + Math.sin(pt) * .9, -r[2]); p.scale.set(r[3], r[4], (5 + 10 * burn) * R * 1.8 * (.45 + .55 * mil) * (1 + .5 * thin)); u.burn.value = burn; u.mil.value = mil; u.thin.value = thin; u.t.value = W.uni.uTime.value;
       if (burn > .03) { tvv.set(r[0], r[1], -r[2] + .1).applyQuaternion(quat).add(pos); const f = burn * (.9 + .1 * Math.sin(u.t.value * 71)); W.glow(tvv, R * 2.3, 1.1 * f, .55 * f, .2 * f, 1.4); } }
   }
   dispose() { this.world.scene.remove(this.g); for (const p of this.plumes) p.material.dispose(); for (const m of this.mats) m.dispose(); }

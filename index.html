@@ -11,13 +11,13 @@
 <link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="icon-192.png"><link rel="apple-touch-icon" href="icon-192.png">
 <meta property="og:title" content="Vector Dominion"><meta property="og:description" content="手機瀏覽器就能玩的噴射戰機遊戲：空戰、基地防衛、航母打擊。"><meta property="og:type" content="website"><meta property="og:image" content="https://fred051019.github.io/FighterJetGame/img/og.jpg"><meta name="twitter:card" content="summary_large_image">
 <link rel="preload" href="fonts/stencil.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="style.css?v=4">
+<link rel="stylesheet" href="style.css?v=5">
 </head>
 <body data-mode="load">
 <canvas id="scene"></canvas><canvas id="hud"></canvas><div id="probe"></div>
 <div id="play">
   <div id="padR"></div><div id="padL"></div><div id="stick"><div id="knob"></div></div>
-  <div id="top"><button id="skip" hidden>快轉</button><button id="rtb">返航</button><button id="next">換目標</button><button id="view">視角</button><button id="pause" aria-label="暫停">II</button></div>
+  <div id="top"><button id="swap" hidden>換戰機</button><button id="skip" hidden>快轉</button><button id="rtb">返航</button><button id="next">換目標</button><button id="view">視角</button><button id="pause" aria-label="暫停">II</button></div>
   <div id="fire"><button id="cm">干擾彈<i></i></button><button id="asm">AGM-84<i></i></button><button id="lrm">AIM-120<i></i></button><button id="srm">AIM-9X<i></i></button><button id="gun">機砲<i></i></button></div>
   <div id="power"><button id="ab">後燃</button><div id="thr" aria-label="油門"><div></div><span></span></div></div>
 </div>
@@ -30,6 +30,7 @@
 <div id="load"><picture><source media="(min-aspect-ratio: 19/10)" srcset="img/cover-wide.jpg"><img id="art" src="img/cover.jpg" alt="Vector Dominion，一架戰機在夕陽下飛越海面"></picture><div id="loadBox"><p id="loadT">載入中</p><div><div id="bar"></div></div></div><button id="startB" hidden>開始</button></div>
 <section class="panel" id="rtbP" hidden><h2>返航補彈</h2><div class="row"><button id="rtbA"><b>電腦操控</b><span>自動降落、掛彈、再起飛</span></button><button id="rtbM"><b>我自己飛</b><span>跟著綠色方框降落</span></button></div><button id="rtbNo">繼續作戰</button></section>
 <section id="upP" class="float" hidden><h2>選一項升級</h2><div class="row" id="ups"></div></section>
+<section class="panel mid" id="swapP" hidden><h2>換戰機</h2><p id="swapS"></p><div class="row" id="swapJ"></div><button id="swapNo">不換</button></section>
 <section class="panel" id="pauseP" hidden><h2>暫停</h2><button id="resume" class="main">繼續</button><button id="setB2">設定</button><button id="restart">重新開始</button><button id="quit">回主選單</button></section>
 <section class="panel" id="endP" hidden><h2 id="endT"></h2><p id="endS"></p><dl id="endD"></dl><button id="again" class="main">再玩一次</button><button id="endMenu">回主選單</button></section>
 <section class="panel wide scroll" id="setP" hidden><h2>設定</h2>
@@ -39,13 +40,13 @@
   <dt>靈敏度</dt><dd data-set="sens"><button data-v="0.7">低</button><button data-v="1">中</button><button data-v="1.4">高</button></dd>
   <dt>音量</dt><dd data-set="volume"><button data-v="0">關</button><button data-v="0.5">中</button><button data-v="1">大</button></dd></dl><p id="setNote"></p><button class="close main">完成</button></section>
 <section class="panel wide scroll" id="helpP" hidden><h2>操作說明</h2>
-  <ul><li><b>左手搖桿</b>：左右轉彎，往下拉升，往上推低。</li><li><b>右側油門</b>：上下拖曳，收到底會打開減速板。「後燃」加速，用完會自動充能。</li><li><b>速度</b>：急轉彎會掉速，太慢會失速下沉。放鬆搖桿、俯衝或開後燃可以把速度拿回來。速度旁的箭頭往上代表正在加速或爬升。</li><li><b>飛彈</b>：對準目標等紅框出現再按。5 公里內用 AIM-9X，15 公里內用 AIM-120。</li><li><b>機砲</b>：1.7 公里內把機頭對準黃圈，按住開火。</li><li><b>干擾彈</b>：看到「飛彈來襲」時按下，同時急轉。</li><li><b>返航</b>：空中不會自動補彈。回基地或航母補給，可選電腦操控或自己降落。</li><li><b>座艙視角</b>：拖曳畫面轉頭，會停在你看的方向，點兩下回正。</li><li><b>轉動鏡頭</b>：拖曳右半邊畫面，兩指可縮放。</li><li><b>自己降落</b>：油門約 15%，保持在綠色方框裡直到觸地。</li></ul>
+  <ul><li><b>左手搖桿</b>：左右轉彎，往下拉升，往上推低。</li><li><b>右側油門</b>：上下拖曳，收到底會打開減速板。「後燃」加速，用完會自動充能。</li><li><b>速度</b>：急轉彎會掉速，太慢會失速下沉。放鬆搖桿、俯衝或開後燃可以把速度拿回來。速度旁的箭頭往上代表正在加速或爬升。</li><li><b>飛彈</b>：對準目標等紅框出現再按。5 公里內用 AIM-9X，15 公里內用 AIM-120。</li><li><b>機砲</b>：1.7 公里內把機頭對準黃圈，按住開火。</li><li><b>干擾彈</b>：看到「飛彈來襲」時按下，同時急轉。</li><li><b>返航</b>：空中不會自動補彈。回基地或航母補給，可選電腦操控或自己降落。</li><li><b>換戰機</b>：每波結束後，或地勤掛彈時，右上角會出現這個按鈕。</li><li><b>座艙視角</b>：拖曳畫面轉頭，會停在你看的方向，點兩下回正。</li><li><b>轉動鏡頭</b>：拖曳右半邊畫面，兩指可縮放。</li><li><b>自己降落</b>：油門約 15%，保持在綠色方框裡直到觸地。</li></ul>
   <p>iPhone 沒有聲音時，請關閉靜音模式。用「加入主畫面」開啟可以全螢幕。</p><button class="close main">完成</button></section>
 <section class="panel wide scroll" id="credP" hidden><h2>授權</h2>
   <p>免費遊戲，不得用於商業用途。3D 模型來自 Sketchfab，經過簡化、重新上色與調整大小：</p>
   <ul><li><a href="https://sketchfab.com/3d-models/lockheed-martin-f-22a-raptor-09-4191-a2da04dadf534b5ebe0c31ca082241a4" target="_blank" rel="noopener">Lockheed Martin F-22A Raptor (09-4191)</a>，mgg8，CC0 1.0</li><li><a href="https://sketchfab.com/3d-models/fighter-f22-raptor-42ffa75b3e104930a17395dddf0be3df" target="_blank" rel="noopener">Fighter F22 Raptor</a>，AndresHM99，CC BY 4.0</li><li><a href="https://sketchfab.com/3d-models/f-16-fighting-falcon-fighter-jet-free-f0b00989e5634764848ef2c235c64db5" target="_blank" rel="noopener">F-16 Fighting Falcon</a>、<a href="https://sketchfab.com/3d-models/f-15e-strike-eagle-fighter-jet-free-fff7d75490474e9b964d90cc031c8d01" target="_blank" rel="noopener">F-15E Strike Eagle</a>、<a href="https://sketchfab.com/3d-models/f-35-lightning-ii-fighter-jet-free-b1ab1c0090e34b0fbfe667e706023e6d" target="_blank" rel="noopener">F-35 Lightning II</a>，bohmerang，CC BY-NC-SA 4.0</li><li><a href="https://sketchfab.com/3d-models/boeing-b-52-stratofortress-38b0c64bd552431394efa8625d7f5144" target="_blank" rel="noopener">Boeing B-52 Stratofortress</a>，bohmerang，CC BY 4.0</li><li><a href="https://sketchfab.com/3d-models/b1-59371234237e496da0f67cfcdc3acb20" target="_blank" rel="noopener">B1</a>，manilov.ap，CC BY 4.0</li><li><a href="https://sketchfab.com/3d-models/lowpoly-b2-spirit-bomber-2ab3be1422064393a70485ee26e84cbe" target="_blank" rel="noopener">Lowpoly B2 Spirit bomber</a>，SIpriv，CC BY 4.0</li><li><a href="https://sketchfab.com/3d-models/type-055-destroyer-f0a96b2475da407eb6ea2b430ba9ea85" target="_blank" rel="noopener">Type-055 Destroyer</a>，SB-129，CC BY 4.0</li><li><a href="https://sketchfab.com/3d-models/carrier-scene-63968ab3f89d4a0ea8e8bae4f91ab40e" target="_blank" rel="noopener">Carrier Scene</a>，Usman Zia，CC BY 4.0（航母與 F/A-18）</li></ul>
   <p>本遊戲轉換後的 F-16、F-15、F-35 模型以 <a href="https://creativecommons.org/licenses/by-nc-sa/4.0/" target="_blank" rel="noopener">CC BY-NC-SA 4.0</a> 分享；其他授權條款見 <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>。繪圖使用 three.js（MIT）。字型為 Big Shoulders Stencil 與 B612（<a href="fonts/OFL.txt" target="_blank" rel="noopener">SIL OFL 1.1</a>）。本遊戲與任何軍方或飛機製造商無關。</p><button class="close main">完成</button></section>
 <div id="turn"><p>請把手機橫過來</p></div>
-<script src="game.js?v=4"></script>
+<script src="game.js?v=5"></script>
 </body>
 </html>

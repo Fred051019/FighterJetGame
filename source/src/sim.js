@@ -58,6 +58,7 @@ export class Jet extends Body {
   // Fly-by-wire. pitch: +1 nose up, roll: +1 right wing down, yaw: +1 right. The stick asks for G: centred holds the path, full back
   // asks for the most that wing (slow: angle-of-attack limit), airframe (fast: G limit) and pilot allow.
   control(pitch, roll, yaw, dt) {
+    this.stick = [pitch, roll, yaw];
     const c = this.c; this.auth = Math.max(.18, (.38 + .62 * this.stam) * (1 - .78 * this.black)); this.air(); const A = this.auth * c.man, grip = clamp(this.qd / 9300, .06, 1), post = !!(c.tvc && this.post), slow = clamp((26000 - this.qd) / 20000, 0, 1);
     let tv = 0; if (c.tvc) { tv = slow * Math.min(1.3, .25 + .75 * this.thr + (this.ab ? .32 : 0)) * (post ? 1 : .35); const e = Math.min(1, (post ? 18 : 6.5) * dt), f = .35 * Math.min(1, tv); this.tv += (clamp(pitch, -1, 1) * f - this.tv) * e; this.tr += (clamp(roll, -1, 1) * f * .35 - this.tr) * e; }      // nozzles: 20 degrees up or down
     const [hold, hi, lo] = this.limits(); let a = this.alphaFor(hold + pitch * (pitch >= 0 ? hi - hold : hold - lo)); const short = this.short; if (post && pitch > .35 && short) a = c.lim + ((this.ab ? 64 : 56) - c.lim) * (pitch - .35) / .65 * slow;      // vectored thrust holds the nose past the stall: it points, it does not turn tighter

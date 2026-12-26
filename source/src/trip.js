@@ -59,7 +59,7 @@ export class Trip {
   get computer() { return this.phase && this.phase !== 'GUIDE' && this.phase !== 'READY'; }
   get safe() { return this.ground || this.phase === 'TRANSIT' || this.phase === 'TAKEOFF' || (this.phase === 'FINAL' && this.left < 3000) || (this.phase === 'GUIDE' && this.g && this.g.along < 3500 && Math.abs(this.g.side) < 300 && this.G.player.speed < 260); }
   set(p) { this.phase = p; this.t = 0; this.G.onPhase?.(p); }
-  gear() { const j = this.G.player; if (this.ground) return 1; if (this.phase === 'FINAL') return this.left < this.site.final - 500 ? 1 : 0; if (this.phase === 'TAKEOFF') return j.pos.y - 3 - this.site.y < 25 ? 1 : 0; if (this.phase === 'GUIDE') return this.g && this.g.along < 5200 && this.g.along > -400 ? 1 : 0; return 0; }
+  gear() { const j = this.G.player; if (this.ground) return 1; if (this.phase === 'FINAL') return this.left < this.site.final - 500 ? 1 : 0; if (this.phase === 'TAKEOFF') return j.pos.y - 3 - this.site.y < 25 ? 1 : 0; if (this.phase === 'GUIDE') return this.g && this.g.along < 5200 && (this.g.along > -400 || (!this.site.ship && this.g.along > -1800 && j.pos.y - this.site.y < 60)) ? 1 : 0; return 0; }      // stays down over the whole runway, for a long float
 
   start(auto) {
     const G = this.G, j = G.player, S = this.site; this.auto = auto; j.abCmd = false; if (!auto) { this.set('GUIDE'); G.say('跟著綠色方框進場，油門收到 150 節附近'); return; }
@@ -75,7 +75,9 @@ export class Trip {
   skip() { if (this.phase === 'TRANSIT') { this.s = Math.max(this.s, this.track.len - 900); this.v = 130; } else if (this.phase === 'IN' || this.phase === 'OUT') this.s = Math.max(this.s, this.track.len - 12); else if (this.phase === 'REARM') this.t = Math.max(this.t, this.total - .8); else return; this.G.cut = .35; }
 
   pose(x, n, y, chi, pitch, bank, dt) {
-    const j = this.G.player; j.pos.set(x, y, -n); const e = new THREE.Euler(pitch, -chi, -bank, 'YXZ'); j.q.setFromEuler(e); j.axes(); const f = dir(chi); j.vd.set(f[0] * Math.cos(this.gam || 0), Math.sin(this.gam || 0), -f[1] * Math.cos(this.gam || 0)); j.speed = Math.max(0, this.v / KN); j.scale = KN; j.gf = 1; j.aoa = 0; j.black = 0; j.pr = j.rr = j.yr = j.path = 0; j.lim = ''; j.stalled = false; j.tr = 0; j.tv = this.phase === 'LINE' ? Math.sin(this.t * 4) * .3 * smooth(2 - this.t) : 0;
+    const j = this.G.player, w = this.phase === 'LINE' ? smooth(2 - this.t) : 0;      // before take-off the pilot moves every surface once
+    if (dt > 0) j.stick = w ? [Math.sin(this.t * 4) * w, Math.sin(this.t * 5.3) * w, Math.sin(this.t * 3.1) * w] : this.ground ? [this.nose > .01 && this.phase === 'READY' ? .5 : 0, 0, 0] : [clamp((pitch - (this.p1 ?? pitch)) / dt * 6, -1, 1), clamp((bank - (this.b1 ?? bank)) / dt * 1.4, -1, 1), 0]; this.p1 = pitch; this.b1 = bank;
+    j.pos.set(x, y, -n); const e = new THREE.Euler(pitch, -chi, -bank, 'YXZ'); j.q.setFromEuler(e); j.axes(); const f = dir(chi); j.vd.set(f[0] * Math.cos(this.gam || 0), Math.sin(this.gam || 0), -f[1] * Math.cos(this.gam || 0)); j.speed = Math.max(0, this.v / KN); j.scale = KN; j.gf = 1; j.aoa = 0; j.black = 0; j.pr = j.rr = j.yr = j.path = 0; j.lim = ''; j.stalled = false; j.tr = 0; j.tv = this.phase === 'LINE' ? Math.sin(this.t * 4) * .3 * smooth(2 - this.t) : 0;
   }
   update(dt) {
     if (!this.phase) return false; const G = this.G, j = G.player, S = this.site; this.t += dt; const f = dir(S.chi);

@@ -4,6 +4,7 @@ import * as A from './assets.js';
 import { V, clamp, rnd, pick, Body, Jet, Missile, Pilot, Bomber } from './sim.js';
 import { missileMesh, STATIONS } from './world.js';
 import { Trip, site } from './trip.js';
+import { surfaces } from './surfaces.js';
 import { Crew } from './crew.js';
 import { Pit } from './pit.js';
 
@@ -48,6 +49,16 @@ export class Game {
     if (this.mi === 0) { const a = first ? 0 : rnd(0, 6.28); j.pos.set(first ? 0 : Math.sin(a) * 6000, 2600, first ? 6000 : Math.cos(a) * 6000); j.face(V(first ? 0 : -Math.sin(a), 0, first ? -1 : -Math.cos(a))); j.speed = 480; this.setThrottle(.75); } else this.trip.ready();
   }
   refill() { const j = this.player, c = j.c, b = this.bonus; j.max = { srm: c.srm + b.srm, lrm: c.lrm + b.lrm, asm: c.asm, gun: 500, flare: 20 + b.flare, chaff: 16 + b.chaff }; j.n = { ...j.max }; j.hp = j.maxHp; j.engine = 1; this.subs = {}; j.fuel = c.ab; this.lowTold = ''; }
+  // Another aircraft: between waves (same share of weapons, hull and fuel) or while the crew loads (empty, then filled completely)
+  swapReady() { const p = this.trip.phase; return this.state === 'play' && !this.over && !this.dead && (p === 'REARM' || (this.rest > 0 && (!p || p === 'GUIDE'))); }
+  async swap(key) {
+    const W = this.world, [craft, model] = await Promise.all([W.aircraft(key, true, true), A.pit(key)]); if (!this.swapReady()) { craft.dispose(); return false; }
+    const o = this.player, j = new Jet(key), crew = this.trip.phase === 'REARM'; this.key = key; this.player = j; for (const k of ['pos', 'q', 'vd']) j[k].copy(o[k]); j.axes();
+    for (const k of ['speed', 'scale', 'thr', 'abCmd', 'gear', 'burn', 'aoa', 'gf', 'stam', 'black', 'path', 'stick']) j[k] = o[k]; const L = o.n, M = o.max, F = o.fuel / o.c.ab, H = o.hp / o.maxHp; j.maxHp = 100 + this.bonus.hp; this.refill();
+    if (crew) for (const k in j.n) j.n[k] = 0; else { for (const k in j.n) j.n[k] = M[k] ? Math.round(j.max[k] * L[k] / M[k]) : 0; j.hp = j.maxHp * H; j.fuel = j.c.ab * F; }
+    for (const m of this.missiles) if (m.target === o) m.target = j; this.craft.dispose(); this.pit.dispose(); this.craft = craft; this.pit = new Pit(W, key, model); this.pit.st = { ...STATIONS[key], ...A.index.racks[key] }; this.bayT = this.bayK = 0; if (crew) this.trip.rearm();
+    this.cut = .35; this.say(`換乘 ${j.c.name.split(' ')[0]}`); return true;
+  }
   airborne() { this.say('升空，由你操控'); this.input.showStick?.(); }
 
   // ------------------------------------------------------------------ waves
@@ -98,7 +109,7 @@ export class Game {
     else {
       j.cooldown(dt); j.thr = I.thr; if (I.ab && !this.trip.phase) j.abCmd = true; else if (!I.ab) j.abCmd = false; else j.abCmd = this.trip.phase === 'READY' || this.trip.phase === 'GUIDE';
       const mine = !this.trip.update(dt); if (mine && this.player === j) this.fly(dt);
-      const g = this.trip.gear(); j.gear += clamp(g - j.gear, -dt / 5, dt / 5); if (this.trip.ground) j.gear = 1; if (g !== this.gearWant) { if (this.gearWant !== undefined && !this.trip.ground) this.audio.play('gear', .7); this.gearWant = g; }
+      const g = this.trip.gear(); j.gear += clamp(g - j.gear, -dt / 2.8, dt / 2.8); if (this.trip.ground) j.gear = 1; if (g !== this.gearWant) { if (this.gearWant !== undefined && !this.trip.ground) this.audio.play('gear', .7); this.gearWant = g; }
       if (!this.trip.computer) this.lowAmmo(); this.gun(dt);
     }
     this.targets(dt); this.enemies(dt); this.shots(dt); this.waves(dt); this.draw(dt);
@@ -177,7 +188,7 @@ export class Game {
     for (const s of this.sinking) { s.sink += dt; s.pos.y -= dt * .9; s.q.multiply(new THREE.Quaternion().setFromAxisAngle(t.set(0, 0, 1), dt * .012)); if (Math.random() < dt * 9) W.puff(t.copy(s.pos).add(t2.set(rnd(-30, 30), 22, rnd(-30, 30))), t2.set(6, 14, 0), 7, [.2, .15, .12], .75, 9, 45, .6, .1); } this.sinking = this.sinking.filter(s => s.sink < 36);
     const mk = new Set([...this.missiles, ...this.bombs]); for (const m of mk) { let o = this.marks.get(m); if (!o) { o = missileMesh(m.kind || 'BOMB'); W.scene.add(o); this.marks.set(m, o); } o.position.copy(m.pos); o.quaternion.copy(m.q); } for (const [m, o] of this.marks) if (!mk.has(m)) { W.scene.remove(o); this.marks.delete(m); }
     if (this.mi === 2) { const u = W.uni.uWake.value; this.ships.slice(0, 3).forEach((s, i) => u[i].set(s.pos.x, s.pos.z, Math.atan2(s.vd.x, -s.vd.z), 150)); for (let i = this.ships.length; i < 3; i++) u[i].w = 0; u[3].set(0, -42, 0, 320); }
-    this.craft.g.visible = !this.dead; if (!this.dead) { this.craft.update(j.pos, j.q, { gear: j.gear, burn: j.burn, thr: j.thr, tv: j.tv || 0, tr: j.tr || 0, inside: this.inside, eye: this.pit?.eye }); const T = this.trip, load = T.phase === 'REARM', n = load ? T.had : { SRM: j.n.srm, LRM: j.n.lrm, ASM: j.n.asm }; this.craft.setStores(n, load ? T.fresh : null);
+    this.craft.g.visible = !this.dead; if (!this.dead) { this.craft.update(j.pos, j.q, { gear: j.gear, burn: j.burn, thr: j.thr, surf: surfaces(j, dt, this.trip.ground), inside: this.inside, eye: this.pit?.eye }); const T = this.trip, load = T.phase === 'REARM', n = load ? T.had : { SRM: j.n.srm, LRM: j.n.lrm, ASM: j.n.asm }; this.craft.setStores(n, load ? T.fresh : null);
       this.bayT = Math.max(0, (this.bayT || 0) - dt); this.bayK = clamp((this.bayK || 0) + (this.bayT > 0 || (load && T.t < T.total - 2.6) ? dt / .38 : -dt / .54), 0, 1); this.craft.setBay(this.bayK, n, load ? T.fresh : null); } this.pit?.update(this, !!this.inside && !this.dead, dt);
     this.people(dt);
     if (this.firing) { const g = STATIONS[j.key].gun, p = t.set(g[0], g[1], -g[2] - 1).applyQuaternion(j.q).add(j.pos); W.glow(p, .5 + Math.random() * .4, 3, 2, .9); }
