@@ -10,6 +10,10 @@
 
 彈藥只能回基地或航母補充，可由電腦降落或自己降落。F-22、F-35 發射飛彈時會打開彈艙；F-22 有向量噴嘴。
 
+## 飛行物理
+
+與電腦版 4.4 相同的能量機動模型：標準大氣、隨攻角變化的升阻力與失速、G 力與攻角保護、隨高度和速度變化的推力。急轉彎會掉速，要俯衝或開後燃才能把速度拿回來。預設的輔助操控會幫忙保留速度並自動避免撞地，設定中可改成專家操控。
+
 ## 資料夾
 
 - 根目錄：發布用的網頁（`index.html`、`game.js`、`style.css`、`assets/`）
@@ -38,3 +42,5 @@
 轉換後的 F-16、F-15、F-35 模型以 [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/) 分享。[CC BY 4.0 條款](https://creativecommons.org/licenses/by/4.0/)。three.js 為 MIT 授權，全文見 `THREE-LICENSE.txt`。
 
 本遊戲與任何軍方或飛機製造商無關。
+
+字型：Big Shoulders Stencil、B612（SIL OFL 1.1，見 `fonts/OFL.txt`）。封面圖片由電腦版的遊戲引擎算出。
