@@ -4,12 +4,12 @@ import { World } from './world.js';
 import { Game, MISSIONS } from './game.js';
 import { Hud } from './hud.js';
 import { Sound } from './audio.js';
-import { JETS, V, clamp } from './sim.js';
+import { JETS, V, clamp, carry, LOADS, ROLES, ARM } from './sim.js';
 
 const $ = s => document.querySelector(s), body = document.body, params = new URLSearchParams(location.search);
 const phone = matchMedia('(pointer: coarse)').matches;
-const set = { quality: phone ? 'medium' : 'high', expert: false, invert: false, sens: 1, volume: 1, mission: 0, jet: 'F22' };
-try { Object.assign(set, JSON.parse(localStorage.getItem('vd-mobile') || '{}')); } catch {}
+const set = { quality: phone ? 'medium' : 'high', expert: false, invert: false, sens: 1, volume: 1, mission: 0, jet: 'F22', load: { F35: 'AIR', F18: 'SEA' } };
+try { const o = JSON.parse(localStorage.getItem('vd-mobile') || '{}'); Object.assign(set, o, { load: { ...set.load, ...o.load } }); } catch {}
 if (params.get('q')) set.quality = params.get('q');
 const save = () => { try { localStorage.setItem('vd-mobile', JSON.stringify(set)); } catch {} };
 const input = { x: 0, y: 0, thr: .75, ab: false, gun: false, get expert() { return set.expert; } };
@@ -43,15 +43,20 @@ press('#ab', () => { input.ab = !input.ab; if (input.ab) input.thr = 1; }); pres
 press('#rtb', () => { const t = game.trip; if (game.dead) return; if (t.computer && t.phase !== 'TRANSIT' && t.phase !== 'FINAL') return game.say('地勤作業中，可按「快轉」'); if (t.phase === 'READY') return game.say('已在地面'); $('#rtbNo').textContent = t.phase ? '取消返航' : '繼續作戰'; panel('rtbP'); }); press('#swap', () => swapPage()); press('#skip', () => game.trip.skip()); press('#pause', () => pause(true));
 $('#rtbA').onclick = () => { panel(); game.trip.start(true); }; $('#rtbM').onclick = () => { panel(); if (game.trip.computer) game.trip.release('由你操控'); game.trip.start(false); }; $('#rtbNo').onclick = () => { panel(); if (game.trip.phase) game.trip.cancel(); };
 // another aircraft between waves or during rearming; the game waits while the page is open
-let swapping = false;
+let swapping = false, swapRole = 'AIR';
 function swapPage() {
-  if (!game.swapReady()) return; const now = game.player.key; $('#upP').hidden = true; $('#swapS').textContent = game.trip.phase === 'REARM' ? '地勤會把新戰機的彈藥全部裝滿。' : '空中換機會保留目前的彈藥、耐久比例，要補彈請返航。';
-  $('#swapJ').innerHTML = game.mission.jets.map(k => { const c = JETS[k], [a, n] = c.name.split(/ (.+)/); return `<button data-k="${k}" aria-pressed="${k === now}"><b>${a}</b><span>${n}</span><span>AIM-9X ${c.srm}　AIM-120 ${c.lrm}${c.asm ? `　AGM-84 ${c.asm}` : ''}</span><span>${k === now ? '目前駕駛' : `最大過載 ${c.g} G`}</span></button>`; }).join(''); panel('swapP');
+  if (!game.swapReady()) return; swapRole = game.role; $('#upP').hidden = true; swapFill(); panel('swapP');
 }
+function swapFill() {
+  const now = game.player.key, crew = game.trip.phase === 'REARM', arms = crew && game.mission.jets.some(k => LOADS[k]); $('#swapH').textContent = arms ? '戰機與武器搭配' : '換戰機';
+  $('#swapS').textContent = arms ? '先選制空或制海，再點戰機。地勤會重新掛彈並全部裝滿。' : crew ? '地勤會把新戰機的彈藥全部裝滿。' : '空中換機會保留目前的彈藥、耐久比例，要補彈請返航。'; $('#swapR').innerHTML = arms ? roleRow(swapRole) : '';
+  $('#swapJ').innerHTML = game.mission.jets.map(k => { const [a, n] = JETS[k].name.split(/ (.+)/), c = carry(k, swapRole), same = k === now && swapRole === game.role; return `<button data-k="${k}" aria-pressed="${same}"><b>${a}</b><span>${n}</span><span>AIM-9X ${c.srm}　AIM-120 ${c.lrm}${c.asm ? `　${ARM[c.arm]} ${c.asm}` : ''}</span><span>${same ? '目前駕駛' : k === now ? '改掛這組武器' : `最大過載 ${JETS[k].g} G`}</span></button>`; }).join('');
+}
+$('#swapR').onclick = e => { const r = e.target.closest('button')?.dataset.role; if (r && !swapping) { swapRole = r; swapFill(); } };
 const swapEnd = () => { panel(); if (game.upgrade) $('#upP').hidden = false; last = performance.now(); };
 $('#swapNo').onclick = () => { if (!swapping) swapEnd(); };
-$('#swapJ').onclick = async e => { const k = e.target.closest('button')?.dataset.k; if (!k || swapping) return; if (k === game.player.key) return swapEnd(); swapping = true; $('#swapS').textContent = '換機中';
-  try { if (await game.swap(k)) { set.jet = k; save(); body.classList.toggle('noasm', !JETS[k].asm); head.a = head.e = 0; } swapEnd(); } catch (err) { console.error(err); $('#swapS').textContent = '載入失敗，請確認網路後再試一次'; } swapping = false; };
+$('#swapJ').onclick = async e => { const k = e.target.closest('button')?.dataset.k; if (!k || swapping) return; if (k === game.player.key && swapRole === game.role) return swapEnd(); swapping = true; $('#swapS').textContent = k === game.player.key ? '改掛中' : '換機中';
+  try { if (await game.swap(k, swapRole)) { set.jet = k; if (LOADS[k]) set.load[k] = game.role; save(); asmButton(); head.a = head.e = 0; } swapEnd(); } catch (err) { console.error(err); $('#swapS').textContent = '載入失敗，請確認網路後再試一次'; } swapping = false; };
 const pause = on => { if (mode !== 'play' || game.over?.done) return; if (!$('#swapP').hidden || (on && !$('#upP').hidden)) return; panel(on ? 'pauseP' : null); audio.quiet(on); if (!on) last = performance.now(); };
 $('#resume').onclick = () => pause(false); $('#restart').onclick = () => { audio.quiet(false); start(); }; $('#quit').onclick = $('#endMenu').onclick = () => { audio.quiet(false); menu(); }; $('#again').onclick = () => start();
 document.addEventListener('visibilitychange', () => { if (document.hidden) { if (mode === 'play') pause(true); else audio.quiet(true); } else if (mode !== 'play') audio.quiet(false); });
@@ -64,14 +69,17 @@ addEventListener('keyup', e => keys.delete(e.code)); addEventListener('blur', ()
 function keyFly(dt) { const k = c => keys.has(c); const any = ['KeyW', 'KeyS', 'KeyA', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].some(k); if (any || input.kb) { const x = (k('KeyD') || k('ArrowRight') ? 1 : 0) - (k('KeyA') || k('ArrowLeft') ? 1 : 0), y = (k('KeyS') || k('ArrowDown') ? 1 : 0) - (k('KeyW') || k('ArrowUp') ? 1 : 0); input.x += (x - input.x) * Math.min(1, 8 * dt); input.y += (y - input.y) * Math.min(1, 8 * dt); input.kb = any; if (!any) input.x = input.y = 0; } if (k('ShiftLeft')) input.thr = Math.min(1, input.thr + dt * .6); if (k('ControlLeft')) input.thr = Math.max(0, input.thr - dt * .6); if (k('Space') !== !!input.sp) { input.sp = k('Space'); input.gun = input.sp; } }
 
 // ---------------------------------------------------------------- menu
+const roleRow = now => `<div class="role" role="group" aria-label="武器搭配">${Object.entries(ROLES).map(([r, n]) => `<button data-role="${r}" aria-pressed="${r === now}">${n}</button>`).join('')}</div>`;
+const asmButton = () => { const j = game.player; body.classList.toggle('noasm', !j.max.asm); $('#asm').firstChild.data = ARM[j.arm] || ''; };
+$('#spec').onclick = e => { const r = e.target.closest('button')?.dataset.role; if (r) { set.load[set.jet] = r; fill(); save(); showJet(); } };
 const row = (k, v) => `<dt>${k}</dt><dd>${v}</dd>`;
 function fill() {
   $('#missions').innerHTML = MISSIONS.map((m, i) => `<button data-i="${i}" aria-pressed="${i === set.mission}"><img src="img/${m.id}-s.jpg" alt=""><span><b>${m.name}</b><span>${m.text}</span></span></button>`).join(''); const J = MISSIONS[set.mission].jets; if (!J.includes(set.jet)) set.jet = J[0];
-  $('#jets').innerHTML = J.map(k => { const [a, n] = JETS[k].name.split(/ (.+)/); return `<button data-k="${k}" aria-pressed="${k === set.jet}"><b>${a}</b><span>${n}</span></button>`; }).join(''); const c = JETS[set.jet];
-  $('#spec').innerHTML = `<b>${c.role}</b><dl>${row('極速', ({ F22: 2.23, F16: 2.03, F15: 2.21, F35: 1.57, F18: 1.59 })[set.jet].toFixed(1) + ' 馬赫')}${row('最大過載', c.g + ' G')}${row('AIM-9X', c.srm)}${row('AIM-120', c.lrm)}${c.asm ? row('AGM-84', c.asm) : ''}</dl>${set.jet === 'F35' ? '<p>沒有反艦飛彈，打船要用機砲</p>' : ''}`;
+  $('#jets').innerHTML = J.map(k => { const [a, n] = JETS[k].name.split(/ (.+)/); return `<button data-k="${k}" aria-pressed="${k === set.jet}"><b>${a}</b><span>${n}</span></button>`; }).join(''); const c = JETS[set.jet], L = carry(set.jet, set.load[set.jet]);
+  $('#spec').innerHTML = `<b>${c.role}</b><dl>${row('極速', ({ F22: 2.23, F16: 2.03, F15: 2.21, F35: 1.57, F18: 1.59 })[set.jet].toFixed(1) + ' 馬赫')}${row('最大過載', c.g + ' G')}${row('AIM-9X', L.srm)}${row('AIM-120', L.lrm)}${L.asm ? row(ARM[L.arm], L.asm) : ''}</dl>${LOADS[set.jet] ? roleRow(set.load[set.jet]) : ''}`;
 }
 $('#missions').onclick = e => { const b = e.target.closest('button'); if (b) { set.mission = +b.dataset.i; fill(); save(); showJet(); } }; $('#jets').onclick = e => { const b = e.target.closest('button'); if (b) { set.jet = b.dataset.k; fill(); save(); showJet(); } };
-let showN = 0; async function showJet() { const n = ++showN, k = set.jet, c = await world.aircraft(k); if (n !== showN || mode !== 'menu') return c.dispose(); show?.dispose(); show = c; show.setStores({ SRM: 9, LRM: 9, ASM: 9 }); number(k); }
+let showN = 0; async function showJet() { const n = ++showN, k = set.jet, c = await world.aircraft(k, true, false, set.load[k]); if (n !== showN || mode !== 'menu') return c.dispose(); show?.dispose(); show = c; show.setStores({ SRM: 9, LRM: 9, ASM: 9 }); number(k); }
 // the aircraft's type number, painted on the sky behind it
 let num = null, spin = { a: 0, drag: null };
 function number(k) { const c = document.createElement('canvas'); c.width = 1024; c.height = 640; const x = c.getContext('2d'); x.font = '900 760px Stencil, Impact, sans-serif'; x.textAlign = 'center'; x.textBaseline = 'alphabetic'; x.fillStyle = '#14191c'; x.fillText(k.slice(1), 512, 590); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; if (!num) { num = new THREE.Mesh(new THREE.PlaneGeometry(1, .625), new THREE.MeshBasicMaterial({ transparent: true, opacity: .82, toneMapped: false, fog: false, depthWrite: false })); num.frustumCulled = false; world.scene.add(num); } num.material.map?.dispose(); num.material.map = t; num.material.needsUpdate = true; num.visible = true; }
@@ -82,7 +90,7 @@ $('#go').onclick = () => { audio.unlock(); tryFull(); start(); };
 const art = id => { document.querySelector('#load source')?.remove(); $('#art').src = `img/${id}.jpg`; $('#art').style.objectPosition = '50% 25%'; };
 async function start() {
   if (busy) return; busy = true; panel(); showN++; art(MISSIONS[set.mission].id); screen_('load'); $('#bar').style.width = '4%'; $('#loadT').textContent = `前往${MISSIONS[set.mission].name}`;
-  try { await game.load(set.mission, set.jet, f => $('#bar').style.width = f * 100 + '%'); show?.dispose(); show = null; if (num) num.visible = false; await game.begin(set.mission, set.jet); view = 'chase'; head.a = head.e = 0; camQ.copy(game.player.q); orbit = { a: 0, e: .12, d: 22, on: false, back: 0 }; body.classList.toggle('noasm', !JETS[set.jet].asm); last = performance.now(); screen_('play'); world.scale = 1; world.slow = 1 / 60; world.hold = 5; }
+  try { await game.load(set.mission, set.jet, f => $('#bar').style.width = f * 100 + '%'); show?.dispose(); show = null; if (num) num.visible = false; await game.begin(set.mission, set.jet, set.load[set.jet]); view = 'chase'; head.a = head.e = 0; camQ.copy(game.player.q); orbit = { a: 0, e: .12, d: 22, on: false, back: 0 }; asmButton(); last = performance.now(); screen_('play'); world.scale = 1; world.slow = 1 / 60; world.hold = 5; }
   catch (e) { console.error(e); $('#loadT').textContent = '載入失敗，請確認網路後重新整理頁面'; } busy = false;
 }
 $('#helpB').onclick = () => panel('helpP'); $('#setB').onclick = $('#setB2').onclick = () => { opts(); panel('setP'); }; $('#credB').onclick = () => panel('credP'); document.querySelectorAll('.close').forEach(b => b.onclick = () => panel(mode === 'play' ? 'pauseP' : null));

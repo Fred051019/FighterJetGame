@@ -1,8 +1,8 @@
 // Return to base or carrier: route, landing, taxi, rearming, take-off. Same procedure as the PC version's recovery.py.
 import * as THREE from 'three';
 import * as A from './assets.js';
-import { STATIONS } from './world.js';
-import { V, clamp } from './sim.js';
+import { loading, MISSILE } from './world.js';
+import { V, clamp, ARM } from './sim.js';
 
 export const smooth = t => { t = clamp(t, 0, 1); return t * t * (3 - 2 * t); };
 const KN = .5144, wrap = a => Math.atan2(Math.sin(a), Math.cos(a));
@@ -129,13 +129,13 @@ export class Trip {
   taxiIn() { const j = this.G.player, S = this.site, p = [j.pos.x, -j.pos.z]; this.track = new Track(S.ship ? dubins(p, S.chi, S.spot, S.spotChi, 9.5, 1) : rounded([p, [0, this.exit], [-180, this.exit], [-180, S.spot[1]], S.spot], 42)); this.s = 0; this.set('IN'); }
   taxiOut() { const S = this.site, [x, n] = S.spot; this.track = new Track(S.ship ? dubins(S.spot, S.spotChi, S.launch, S.launchChi, 9, .7) : rounded([[x, n], [x - 38, n], [x - 38, n - 36], [-180, n - 36], [-180, 120], [0, 120], [0, 205]], 24)); this.s = 0; this.v = 0; this.set('OUT'); }
   rearm() {
-    const G = this.G, j = G.player, S = this.site, st = { ...STATIONS[j.key], ...A.index.racks[j.key] }, jobs = { 1: [], '-1': [] }; this.set('REARM'); G.say('地勤掛彈、加油中'); this.fresh = new Set(); this.had = { SRM: j.n.srm, LRM: j.n.lrm, ASM: j.n.asm };
-    for (const k of ['SRM', 'LRM', 'ASM']) for (let i = this.had[k]; i < Math.min(j.max[k.toLowerCase()], (st[k] || []).length); i++) jobs[st[k][i][0] >= 0 ? 1 : -1].push({ k, i, p: st[k][i] });
+    const G = this.G, j = G.player, S = this.site, st = loading(j.key, G.role), jobs = { 1: [], '-1': [] }; this.set('REARM'); G.say('地勤掛彈、加油中'); this.fresh = new Set(); this.had = { SRM: j.n.srm, LRM: j.n.lrm, ASM: j.n.asm };
+    for (const k of ['SRM', 'LRM', 'ASM']) for (let i = this.had[k]; i < Math.min(j.max[k.toLowerCase()], (st[k] || []).length); i++) jobs[st[k][i][0] >= 0 ? 1 : -1].push({ k, i, p: st[k][i], mesh: MISSILE[k === 'ASM' ? j.arm : k] });
     const n = Math.max(jobs[1].length, jobs[-1].length), cycle = clamp(20 / Math.max(1, n), 2.3, 4.2); this.work = { jobs, cycle, total: Math.max(9, 3 + n * cycle + 3.2), z: { 1: 0, '-1': 0 } }; this.total = this.work.total; this.from = { gun: j.n.gun, flare: j.n.flare, chaff: j.n.chaff, hp: j.hp };
   }
   _crew() {
     const G = this.G, j = G.player, w = this.work, k = clamp((this.t - 2) / Math.max(1, w.total - 5), 0, 1); for (const a of ['gun', 'flare', 'chaff']) j.n[a] = Math.round(this.from[a] + (j.max[a] - this.from[a]) * k); j.hp = Math.max(j.hp, this.from.hp + (j.maxHp - this.from.hp) * k);
-    for (const s of [1, -1]) w.jobs[s].forEach((q, i) => { if (!q.done && this.t - 2 >= (i + .66) * w.cycle) { q.done = true; this.fresh.add(q.k + q.i); j.n[q.k.toLowerCase()]++; G.audio.play('reload', .6); G.say(`${{ SRM: 'AIM-9X', LRM: 'AIM-120', ASM: 'AGM-84' }[q.k]} 掛載完成`); } });
+    for (const s of [1, -1]) w.jobs[s].forEach((q, i) => { if (!q.done && this.t - 2 >= (i + .66) * w.cycle) { q.done = true; this.fresh.add(q.k + q.i); j.n[q.k.toLowerCase()]++; G.audio.play('reload', .6); G.say(`${{ SRM: 'AIM-9X', LRM: 'AIM-120', ASM: ARM[j.arm] }[q.k]} 掛載完成`); } });
   }
   // hand-flown approach: where the aircraft is relative to the glide path
   guide() { const S = this.site, p = this.G.player.pos, f = dir(S.chi), dx = p.x - S.touch[0], dn = -p.z - S.touch[1], along = -(dx * f[0] + dn * f[1]); return { along, side: dx * f[1] - dn * f[0], high: p.y - 3 - S.y - along * Math.tan(S.glide) }; }

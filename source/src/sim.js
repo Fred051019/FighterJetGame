@@ -16,7 +16,7 @@ export const JETS = {
   F16: { name: 'F-16 戰隼', role: '輕型多用途', radar: 50000, sig: 1, srm: 2, lrm: 4, asm: 0, man: .94, pitch: .95, roll: 1.02, yaw: .91, g: 9, mass: 12020, wing: 27.87, dry: 76300, wet: 131200, lift: 1, cd0: .0195, wave: 1, ind: 1, lim: 25, crit: 29, mach: 2.05, vmax: 1, ab: 12, abr: 11, vref: 146, vrot: 156 },
   F15: { name: 'F-15E 打擊鷹', role: '重型空優', radar: 50000, sig: 1.12, srm: 4, lrm: 8, asm: 0, man: .88, pitch: .9, roll: .9, yaw: .88, g: 9, mass: 20185, wing: 56.5, dry: 129800, wet: 211400, lift: .95, cd0: .02, wave: .65, ind: 1.05, lim: 26, crit: 30, mach: 2.5, vmax: 1, ab: 13, abr: 12, vref: 148, vrot: 162 },
   F35: { name: 'F-35C 閃電 II', role: '匿蹤艦載機', radar: 70000, sig: .48, srm: 2, lrm: 4, asm: 0, man: .92, pitch: .94, roll: .93, yaw: .93, g: 7.5, mass: 21200, wing: 62.1, dry: 125000, wet: 191000, lift: 1.05, cd0: .02, wave: 1.25, ind: 1.35, lim: 28, crit: 32, mach: 1.6, vmax: .9, ab: 12, abr: 12, vref: 142, vrot: 150 },
-  F18: { name: 'F/A-18E 超級大黃蜂', role: '艦載反艦', radar: 56000, sig: .92, srm: 2, lrm: 4, asm: 2, man: .98, pitch: 1.02, roll: .98, yaw: .98, g: 7.5, mass: 21320, wing: 46.5, dry: 115600, wet: 195800, lift: 1.12, cd0: .021, wave: 1.25, ind: 1, lim: 30, crit: 34, mach: 1.6, vmax: .9, ab: 13, abr: 11, vref: 138, vrot: 145 },
+  F18: { name: 'F/A-18E 超級大黃蜂', role: '艦載多用途', radar: 56000, sig: .92, srm: 2, lrm: 6, asm: 0, man: .98, pitch: 1.02, roll: .98, yaw: .98, g: 7.5, mass: 21320, wing: 46.5, dry: 115600, wet: 195800, lift: 1.12, cd0: .021, wave: 1.25, ind: 1, lim: 30, crit: 34, mach: 1.6, vmax: .9, ab: 13, abr: 11, vref: 138, vrot: 145 },
 };
 export const BOMBERS = {
   B52: { name: 'B-52', speed: 310, hp: 220, range: 5200, bombs: 4, sig: 1.35, alt: [4200, 6100], dmg: 32, cm: 8 },
@@ -105,6 +105,7 @@ export class Jet extends Body {
 
 const SPEC = {      // speed, top, boost, sustain, boost s, motor s, life, damage, fuse, turn, terminal turn, range, coast drag, turn loss, terminal range
   SRM: [650, 1740, 900, 250, 2, 5.1, 12.5, 90, 20, 72, 108, 5000, 34, .105, 1800], LRM: [820, 2240, 820, 300, 2.4, 8.6, 31, 100, 26, 30, 52, 15000, 25, .085, 5600],
+  JSOW: [450, 600, 0, 0, 0, 0, 240, 215, 32, 9, 20, 90000, 0, 0, 4000],      // AGM-154C-1: no motor, see glide()
   ASM: [310, 520, 150, 55, 3, 16, 90, 165, 34, 12, 20, 38000, 8, .025, 4500], SSM: [240, 290, 60, 20, 1.5, 400, 200, 24, 45, 10, 20, 45000, 0, .01, 3000],
 };
 export class Missile {
@@ -115,7 +116,7 @@ export class Missile {
   // returns null while flying, 'hit', 'miss'
   step(dt, decoys) {
     this.age += dt; this.life -= dt; if (this.hp <= 0) return 'shot'; if (this.life <= 0) return 'miss';
-    let T = this.target && this.target.hp > 0 && !this.lost ? this.target : null;
+    let T = this.target && this.target.hp > 0 && !this.lost ? this.target : null; if (this.kind === 'JSOW') return this.glide(dt, T);
     if (T && (this.kind === 'SRM' || this.kind === 'LRM') && T.vd && !T.isShip) {
       this.chk = (this.chk ?? .1) - dt; if (this.decoy && this.decoy.life <= 0) this.decoy = null;
       if (!this.decoy && this.chk <= 0) {
@@ -140,7 +141,28 @@ export class Missile {
     this.pos.addScaledVector(this.f, this.speed * dt); this.gone += this.speed * dt;
     this.q.setFromUnitVectors(t1.set(0, 0, -1), this.f); return this.gone > this.range ? 'miss' : null;
   }
+  // Unpowered flight by its energy balance: dV/ds = g / V (sin(descent) - D/L), lift to drag 9. Speeds are knots flown as m/s, like the aircraft's.
+  glide(dt, T) {
+    let v = Math.max(60, this.speed * KNOT), slope = v < 120 ? -.22 : v < 185 ? -1 / 9 : -.02, end = false; const h = t2.set(this.f.x, 0, this.f.z);      // fast: stretch the glide, slow: hold the speed
+    if (T) {
+      const r = t1.copy(T.pos).sub(this.pos); r.y += 6; const d = r.length(); if (d < this.fuse) return 'hit'; if (T.vd) r.addScaledVector(T.vd, T.speed * (T.scale ?? 1) * Math.min(20, d / this.speed));
+      const flat = Math.hypot(r.x, r.z), sight = r.y / Math.max(1, flat); h.set(r.x, 0, r.z); end = d < this.term || sight < -.3; if (end || sight < slope * 2.2) slope = sight;
+    }
+    if (this.age < .8) slope = -.1; h.normalize(); h.y = slope; h.normalize(); const a = Math.acos(clamp(h.dot(this.f), -1, 1)), m = (end ? this.t1 : this.t0) / 57.3 * dt;      // falls clear before the wings open
+    if (a > 1e-5) { const w = Math.min(1, m / a), s = Math.sin(a) || 1; this.f.multiplyScalar(Math.sin((1 - w) * a) / s).addScaledVector(h, Math.sin(w * a) / s).normalize(); }
+    const step = this.speed * dt; v += G0 / v * (-this.f.y - 1 / 9) * step; this.speed = clamp(v, 60, 290) / KNOT; this.pos.addScaledVector(this.f, step); this.gone += step; this.q.setFromUnitVectors(t1.set(0, 0, -1), this.f); return this.gone > this.range ? 'miss' : null;
+  }
 }
+
+// Weapon loadouts of the carrier fighters: AIR air superiority, SEA anti-ship. "asm" counts either anti-ship weapon.
+export const LOADS = {
+  F35: { AIR: { srm: 2, lrm: 4, asm: 0 }, SEA: { srm: 2, lrm: 2, asm: 2, arm: 'JSOW' } },
+  F18: { AIR: { srm: 2, lrm: 6, asm: 0 }, SEA: { srm: 2, lrm: 2, asm: 4, arm: 'ASM' } },
+};
+export const ROLES = { AIR: '制空', SEA: '制海' }, ARM = { ASM: 'AGM-84', JSOW: 'AGM-154' };
+export const carry = (key, role) => LOADS[key]?.[role] || LOADS[key]?.AIR || JETS[key];
+// how far the anti-ship weapon reaches from here: the glide bomb lives on the height and speed it is released with
+export const asmRange = j => j.arm === 'JSOW' ? clamp(9 * .85 * (j.pos.y + ((j.speed * KNOT) ** 2 - 25600) / 19.62), 2500, 60000) : 38000;
 
 // One enemy fighter pilot: attack runs, overshoot, break, evade; shots are rationed by game.shotGap.
 export class Pilot {

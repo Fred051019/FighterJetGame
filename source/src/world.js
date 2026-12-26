@@ -1,6 +1,7 @@
 // Everything that is drawn: sky, sea, terrain, clouds, aircraft, particles, tracers.
 import * as THREE from 'three';
 import * as A from './assets.js';
+import { LOADS } from './sim.js';
 
 export const SUN = new THREE.Vector3(.55, .62, .56).normalize();
 export const HAZE = new THREE.Color(.56, .69, .82), HAZE_D = 2.1e-5;
@@ -244,7 +245,7 @@ export class World {
   }
 
   // ---------------------------------------------------------------- objects
-  async aircraft(key, near = true, own = false) { await A.loadKit(); const [f, m] = await Promise.all([A.farModel(key), near && A.index.models[key].parts?.length ? A.model(key) : null]); return new Craft(this, key, f, m, own); }
+  async aircraft(key, near = true, own = false, role = 'AIR') { await A.loadKit(); const [f, m] = await Promise.all([A.farModel(key), near && A.index.models[key].parts?.length ? A.model(key) : null]); return new Craft(this, key, f, m, own, role); }
   render(dt) {
     const u = this.uni; u.uTime.value += dt; this.dome.position.copy(this.cam.position); this.cam.updateMatrixWorld();
     if (this.rings) this._moveGround(); if (this.cl) this._clouds(dt);
@@ -261,14 +262,14 @@ const LEGS = {
   F16: [[[0, -1.75, 2.1], [1, 0, 0], 95, 90, [0, .25, 0]], [[.75, -1.45, -.9], [1, 0, 0], -127, 0, [-.65, .2, -1.5]]],
   F15: [[[0, -.75, 3.3], [1, 0, 0], -95, 0, [0, 0, 0]], [[1.25, -1.15, -1.7], [1, 0, 0], -92, 90, [-.35, .15, -.6]]],
   F35: [[[0, -.95, 3.8], [1, 0, 0], -95, 0, [0, .1, 0]], [[1.95, -.75, -1.6], [1, 0, 0], -88, 90, [-.1, .1, -.6]]],
-  F18: [[[0, -1.05, 4.75], [1, 0, 0], -92, 0, [0, .05, -.8], .2], [[1.35, -.95, -1.75], [1, 0, 0], 90, 90, [-.45, -.5, 0]]],
+  F18: [[[0, -1.05, 4.75], [1, 0, 0], -92, 0, [0, .05, -.8], .2], [[1.08, -1.15, -1.75], [1, 0, 0], 90, 90, [-.3, -.28, 0]]],
 };
 // room for the stowed wheels: highest point (nose, main) and outer side (main); anything beyond is cut so it cannot show through the skin
-const LEG_ROOM = { F22: [-.8, -.55, 9], F16: [-1.45, -.8, .75], F15: [-.45, -.8, 1.6], F35: [-.62, -.5, 2.2], F18: [-.6, -.55, 1.4] };
-const HOOK = { F35: [0, -1.05, -4.6], F18: [0, -.95, -4.6] };
+const LEG_ROOM = { F22: [-.8, -.55, 9], F16: [-1.45, -.8, .75], F15: [-.45, -.8, 1.6], F35: [-.62, -.5, 2.2], F18: [-1.02, -.9, 1.2] };
+const HOOK = { F35: [0, -1.05, -4.6], F18: [0, -1.7, -5.45] };
 export const NOZZLES = {
   F22: [[-.8, -1.02, -7.05, .5, .3], [.8, -1.02, -7.05, .5, .3]], F16: [[0, -1.1, -7.05, .46, .46]], F15: [[-.84, -.59, -8.15, .42, .42], [.84, -.59, -8.15, .42, .42]],
-  F35: [[0, -.52, -6.15, .5, .5]], F18: [[-.5, -1.19, -8.4, .32, .32], [.5, -1.19, -8.4, .32, .32]], B1: [-4.4, -3.05, 3.05, 4.4].map(x => [x, -3.36, -11.7, .56, .56]),
+  F35: [[0, -.52, -6.15, .5, .5]], F18: [[-.45, -1.06, -7.95, .34, .34], [.45, -1.06, -7.95, .34, .34]], B1: [-4.4, -3.05, 3.05, 4.4].map(x => [x, -3.36, -11.7, .56, .56]),
 };
 const pair = (x, y, z) => [[x, y, z], [-x, y, z]];
 // where missiles hang (outside) or wait behind the doors (inside: not drawn)
@@ -277,11 +278,17 @@ export const STATIONS = {
   F35: { inside: true, SRM: pair(4.35, -.9, -1.9), LRM: [...pair(.62, -1.5, -.15), ...pair(1.04, -1.5, -.15)], gun: [0, -1.8, 2.05] },
   F16: { SRM: pair(3.03, -1.6, -1.35), LRM: [...pair(4.8, -1.06, -2.35), ...pair(3.97, -1.62, -2.1)], gun: [-.78, -.3, 2.6] },
   F15: { SRM: [...pair(2.46, -.69, -.85), ...pair(3.39, -.69, -.85)], LRM: [...pair(2.03, -1.5, .1), ...pair(2.03, -1.46, -3.9), ...pair(.98, -1.58, -1.85), ...pair(.98, -1.5, -5.6)], gun: [1.55, .05, 2.9] },
-  F18: { SRM: pair(6.16, -1.12, -2.3), LRM: [...pair(3.28, -1.76, -2.7), ...pair(3.74, -1.76, -2.7)], ASM: pair(2.25, -1.86, -2.1), gun: [0, -.62, 7.2] },
+  // both sides of the intakes, then two on each outer pylon
+  F18: { SRM: pair(6.62, -.91, -2.1), LRM: [...pair(1.42, -1.56, -1.55), ...pair(3.18, -1.76, -1.1), ...pair(3.66, -1.76, -1.1), ...pair(2.24, -1.7, -.7)], rack: pair(3.42, -1.6, -1.1), gun: [0, -.45, 8] },
 };
+const SEA = { F35: { LRM: pair(.58, -1.22, -.15), ASM: pair(.98, -1.13, -.17) }, F18: { LRM: pair(1.42, -1.56, -1.55), rack: null, ASM: [...pair(2.24, -1.73, -.75), ...pair(3.42, -1.73, -1.05)] } };
+export const stations = (key, role) => role === 'SEA' && SEA[key] ? { ...STATIONS[key], ...SEA[key] } : STATIONS[key];
+// the same with the exact places inside the weapon bays, for the crew and the cockpit display
+export const loading = (key, role) => ({ ...stations(key, role), ...A.index.racks[role === 'SEA' && A.index.racks[key + 'SEA'] ? key + 'SEA' : key] });
 const bombMat = new THREE.MeshStandardMaterial({ color: 0x2c3424, roughness: .6 }), bombGeo = new THREE.CapsuleGeometry(.24, 2.4, 4, 10).rotateX(Math.PI / 2), ssmGeo = new THREE.CapsuleGeometry(.28, 4.8, 4, 10).rotateX(Math.PI / 2), ssmMat = new THREE.MeshStandardMaterial({ color: 0x9a9c98, roughness: .5 });
-export const MISSILE = { SRM: 'AIM9', LRM: 'AIM120', ASM: 'AGM84' };
-export function missileMesh(kind) { return MISSILE[kind] ? A.kitMesh(MISSILE[kind]) : kind === 'SSM' ? new THREE.Mesh(ssmGeo, ssmMat) : new THREE.Mesh(bombGeo, bombMat); }
+export const MISSILE = { SRM: 'AIM9', LRM: 'AIM120', ASM: 'AGM84', JSOW: 'AGM154' };
+const rackMat = new THREE.MeshStandardMaterial({ color: 0x8f9698, roughness: .7 }), rackGeo = new THREE.BoxGeometry(.56, .1, 2.3), railGeo = new THREE.BoxGeometry(.1, .3, 2.6);
+export function missileMesh(kind, flying) { if (kind === 'JSOW' && flying) { const g = new THREE.Group(), w = A.kitMesh('GLIDEWING'); g.add(A.kitMesh('AGM154'), w); g.userData.wing = w; return g; } return MISSILE[kind] ? A.kitMesh(MISSILE[kind]) : kind === 'SSM' ? new THREE.Mesh(ssmGeo, ssmMat) : new THREE.Mesh(bombGeo, bombMat); }
 
 // Exhaust flame: a short ray march through a box behind the nozzle (as on the PC, with fewer steps).
 // It covers part of the background, so it stays visible against a bright sky.
@@ -311,11 +318,11 @@ function carve(mat, key, head, body, uniforms) {
 }
 
 export class Craft {
-  constructor(world, key, far, near, own = false) {
-    this.world = world; this.key = key; this.g = new THREE.Group(); this.gear = 0; this.far = new THREE.Mesh(far.geo, far.mat); this.g.add(this.far); this.own = own; this.mats = [];
+  constructor(world, key, far, near, own = false, role = 'AIR') {
+    this.st = stations(key, role); this.role = role; this.arm = LOADS[key]?.[role]?.arm || 'ASM'; this.world = world; this.key = key; this.g = new THREE.Group(); this.gear = 0; this.far = new THREE.Mesh(far.geo, far.mat); this.g.add(this.far); this.own = own; this.mats = [];
     this.near = new THREE.Group(); this.g.add(this.near); this.legs = []; this.doors = []; this.shut = []; this.pit = []; this.skin = []; this.stores = {}; this.flaps = []; world.scene.add(this.g);
     this.bays = own && A.index.bays[key] || []; this.bay = 0; this.cut = { uHole: { value: new THREE.Vector4() }, uA: { value: [0, 1, 2, 3].map(() => new THREE.Vector4()) }, uB: { value: [0, 1, 2, 3].map(() => new THREE.Vector4()) }, uN: { value: 0 } };
-    if (near) this._near(near); this.has = !!near; this.near.visible = false; if (this.bays.length) this._bays();
+    if (near) this._near(near); this.has = !!near; this.near.visible = false; if (this.bays.length) this._bays(); if (near) for (const [L, geo, y] of [[this.st?.rack, rackGeo, 0], [key === 'F35' && this.st.SRM, railGeo, .11]]) for (const p of L || []) { const b = new THREE.Mesh(geo, rackMat); b.position.set(p[0], p[1] + y, -p[2]); b.castShadow = true; this.near.add(b); } if (near && key === 'F18') this.setHook(0);
     this.plumes = (NOZZLES[key] || []).map(n => { const m = new THREE.Mesh(plumeGeo, plumeMat(world.q.plume)); m.position.set(n[0], n[1], -n[2]); m.userData.r = n; m.visible = false; m.renderOrder = 42; m.frustumCulled = false; m.material.uniforms.flat_.value = key === 'F22' ? 1 : 0; this.g.add(m); return m; });
   }
   _near(near) {
@@ -354,14 +361,14 @@ export class Craft {
         // outward side of the opening decides which way the door turns
         const n = V(d[3], -d[2], 0).multiplyScalar(Math.sign(d[2])); this.bayDoors.push({ o, w: d[7] * Math.sign(d[2] * n.y - d[3] * n.x) }); this.near.add(o); }
     });
-    const R = A.index.racks[this.key]; this.rack = {}; for (const k in R) this.rack[k] = R[k].map(p => { const m = missileMesh(k); m.position.set(p[0], p[1], -p[2]); this.near.add(m); return m; });
+    const R = loading(this.key, this.role); this.rack = {}; for (const k of ['SRM', 'LRM', 'ASM']) if (R[k] && !(this.key === 'F35' && k === 'SRM')) this.rack[k] = R[k].map(p => { const m = missileMesh(k === 'ASM' ? this.arm : k); m.position.set(p[0], p[1], -p[2]); this.near.add(m); return m; });
   }
   setBay(k, n, fresh) {
     if (!this.bayDoors) return; this.bay = k; const e = k * k * (3 - 2 * k), on = k > .002; this.cut.uN.value = on ? this.bays.length : 0; this.boxes.visible = on; for (const d of this.bayDoors) { d.o.visible = on; d.o.rotation.z = d.w * e; }
     for (const q in this.rack) this.rack[q].forEach((m, i) => m.visible = on && (i < n[q] || !!fresh?.has(q + i)));
   }
   setHook(k, max = 9) {
-    const h = HOOK[this.key]; if (!h) return null; if (!this.hook) { this.hook = A.kitMesh('HOOK'); this.hook.position.set(h[0], h[1], -h[2]); this.g.add(this.hook); } this.hook.visible = k > .01; const a = Math.min(max, (4 + 44 * k * k * (3 - 2 * k)) / 57.3); this.hook.rotation.x = a;
+    const h = HOOK[this.key]; if (!h) return null; if (!this.hook) { this.hook = A.kitMesh('HOOK'); this.hook.position.set(h[0], h[1], -h[2]); this.g.add(this.hook); } const fix = this.key === 'F18'; this.hook.visible = fix || k > .01; const a = Math.min(max, ((fix ? -7 : 4) + (fix ? 55 : 44) * k * k * (3 - 2 * k)) / 57.3); this.hook.rotation.x = a;
     return V(h[0], h[1] - Math.sin(a) * 2.6, -h[2] + Math.cos(a) * 2.6);
   }
   // k: 0 up .. 1 down
@@ -374,9 +381,9 @@ export class Craft {
     for (const m of this.shut) m.visible = m.userData.gear === 2 ? k >= .3 : m.userData.gear ? !up : up;
   }
   setStores(n, fresh) {
-    const st = STATIONS[this.key]; if (!st) return;
+    const st = this.st; if (!st) return;
     for (const kind of ['SRM', 'LRM', 'ASM']) {
-      if (!st[kind] || (st.inside && !(this.key === 'F35' && kind === 'SRM'))) continue; const L = this.stores[kind] ??= st[kind].map(p => { const m = missileMesh(kind); m.position.set(p[0], p[1], -p[2]); this.near.add(m); return m; });
+      if (!st[kind] || (st.inside && !(this.key === 'F35' && kind === 'SRM'))) continue; const L = this.stores[kind] ??= st[kind].map(p => { const m = missileMesh(kind === 'ASM' ? this.arm : kind); m.position.set(p[0], p[1], -p[2]); this.near.add(m); return m; });
       L.forEach((m, i) => m.visible = i < n[kind] || !!fresh?.has(kind + i));
     }
   }

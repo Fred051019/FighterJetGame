@@ -1,8 +1,9 @@
 // The three missions: rules, waves, weapons, damage. Drawing of moving things is fed from here.
 import * as THREE from 'three';
 import * as A from './assets.js';
-import { V, clamp, rnd, pick, Body, Jet, Missile, Pilot, Bomber } from './sim.js';
-import { missileMesh, STATIONS } from './world.js';
+import { V, clamp, rnd, pick, Body, Jet, Missile, Pilot, Bomber, carry, asmRange, ARM, ROLES, LOADS } from './sim.js';
+import { missileMesh, STATIONS, stations, loading } from './world.js';
+import { ShipRadar } from './shipradar.js';
 import { Trip, site } from './trip.js';
 import { surfaces } from './surfaces.js';
 import { Crew } from './crew.js';
@@ -13,7 +14,7 @@ export const MISSIONS = [
   { id: 'base', name: '空軍基地防衛', text: '攔截轟炸機，保住指揮中心', jets: ['F22', 'F16', 'F15'] },
   { id: 'carrier', name: '航母打擊', text: '擊沉敵艦，保護航母', jets: ['F35', 'F18'] },
 ];
-const t = V(), t2 = V(), ZERO = V();
+const t = V(), t2 = V(), ZERO = V(), SAM_REACH = 11000;
 const NAMES = { F22: 'F-22', F16: 'F-16', F15: 'F-15' };
 const UPS = { air: [['加掛 AIM-120', '容量 +2，下次補給時裝上', G => G.bonus.lrm += 2], ['強化機體', '最大耐久 +20', G => { G.bonus.hp += 20; G.player.maxHp += 20; G.player.hp += 20; }], ['干擾彈莢艙', '熱焰彈 +10、干擾絲 +8，下次補給時裝上', G => { G.bonus.flare += 10; G.bonus.chaff += 8; }]],
   base: [['搶修設施', '所有設施恢復 35%', G => G.sites.forEach(f => { if (f.hp > 0) f.hp = Math.min(f.maxHp, f.hp + f.maxHp * .35); })], ['升級防空飛彈', '射程 +25%，裝填快 30%', G => { G.sam.range *= 1.25; G.sam.rate *= .7; }], ['加掛彈藥', 'AIM-120 +2、AIM-9X +1，下次補給時裝上', G => { G.bonus.lrm += 2; G.bonus.srm += 1; }]] };
@@ -29,8 +30,8 @@ export class Game {
     await Promise.all([tick(W.loadTerrain()), tick(mi === 2 ? A.model('CARRIER') : A.batch('airbase').then(b => this._air ??= b)), tick(mi === 2 ? A.batch('deck').then(b => this._deck ??= b) : Promise.resolve()), A.loadKit(), A.pit(key), ...need.map(k => tick(Promise.all([A.farModel(k), k === key || k[0] === 'B' ? A.model(k).catch(() => null) : null])))]);
     W.clouds(); W.particles();
   }
-  async begin(mi, key) {
-    this.clear(); const W = this.world; this.mi = mi; this.key = key; this.mission = MISSIONS[mi]; const ship = mi === 2; W.ocean = ship; W.uni.uOcean.value = ship ? 1 : 0;
+  async begin(mi, key, role = 'AIR') {
+    this.clear(); this.role = LOADS[key] ? role : 'AIR'; this.shipState = 'SEARCH'; this.shipK = 0; const W = this.world; this.mi = mi; this.key = key; this.mission = MISSIONS[mi]; const ship = mi === 2; W.ocean = ship; W.uni.uOcean.value = ship ? 1 : 0;
     this.site = ship ? site.ship() : site.base(A.index.base_y); this.base = ship ? V(0, 18, 0) : V(0, A.index.base_y, 0);
     if (ship) { const g = new THREE.Group(); for (const p of await A.model('CARRIER')) { const m = new THREE.Mesh(p.geo, p.mat); m.receiveShadow = true; g.add(m); } g.add(this._deck); this.add(g); } else this.add(this._air);
     this.lamps = A.index.lights[ship ? 'deck' : 'airbase'].map(l => ({ p: V(l[0], l[1], l[2]), c: [l[3] / 255, l[4] / 255, l[5] / 255] }));
@@ -39,7 +40,7 @@ export class Game {
     this.sam = { range: 8200, rate: 1, cd: [2, 3], at: [V(-750, this.base.y + 14, -520), V(780, this.base.y + 14, 460)] };
     this.jets = []; this.bombers = []; this.ships = []; this.bombs = []; this.missiles = []; this.bullets = []; this.decoys = []; this.bonus = { lrm: 0, srm: 0, hp: 0, flare: 0, chaff: 0 };
     this.over = null; this.wrecks = []; this.sinking = []; this.low = ''; this.gearWant = undefined; this.score = 0; this.kills = 0; this.wave = 0; this.lives = 3; this.time = 0; this.shotGap = 8; this.gap = 8; this.rest = 0; this.target = null; this.lockT = 0; this.locked = false; this.msg = null; this.cut = 0; this.shake = 0; this.flash = 0; this.hitMark = 0; this.dead = 0; this.upgrade = null; this.ciws = 0; this.lowTold = '';
-    this.craft?.dispose(); this.craft = await W.aircraft(key, true, true); this.crew = new Crew(W); this.pit = new Pit(W, key, await A.pit(key)); this.pit.st = { ...STATIONS[key], ...A.index.racks[key] }; this.crafts = new Map(); this.marks = new Map(); this.newJet(true); this.nextWave(); this.state = 'play';
+    this.craft?.dispose(); this.craft = await W.aircraft(key, true, true, this.role); this.crew = new Crew(W); this.pit = new Pit(W, key, await A.pit(key)); this.pit.st = loading(key, this.role); this.crafts = new Map(); this.marks = new Map(); this.newJet(true); this.nextWave(); this.state = 'play';
     this.say(mi === 0 ? '第 1 波：攔截敵機' : ship ? '油門推到底，彈射起飛' : '油門推到底，加速後把搖桿往後拉起飛');
   }
   add(o) { this.world.scene.add(o); this.stage.push(o); }
@@ -48,16 +49,17 @@ export class Game {
     const j = this.player = new Jet(this.key); j.maxHp = 100 + this.bonus.hp; j.hp = j.maxHp; this.refill(); j.abCmd = false; this.input.ab = false; this.dead = 0; this.trip.phase = null; this.subs = {};
     if (this.mi === 0) { const a = first ? 0 : rnd(0, 6.28); j.pos.set(first ? 0 : Math.sin(a) * 6000, 2600, first ? 6000 : Math.cos(a) * 6000); j.face(V(first ? 0 : -Math.sin(a), 0, first ? -1 : -Math.cos(a))); j.speed = 480; this.setThrottle(.75); } else this.trip.ready();
   }
-  refill() { const j = this.player, c = j.c, b = this.bonus; j.max = { srm: c.srm + b.srm, lrm: c.lrm + b.lrm, asm: c.asm, gun: 500, flare: 20 + b.flare, chaff: 16 + b.chaff }; j.n = { ...j.max }; j.hp = j.maxHp; j.engine = 1; this.subs = {}; j.fuel = c.ab; this.lowTold = ''; }
+  refill() { const j = this.player, a = j.c, c = carry(this.key, this.role), b = this.bonus; j.arm = c.arm; j.max = { srm: c.srm + b.srm, lrm: c.lrm + b.lrm, asm: c.asm, gun: 500, flare: 20 + b.flare, chaff: 16 + b.chaff }; j.n = { ...j.max }; j.hp = j.maxHp; j.engine = 1; this.subs = {}; j.fuel = a.ab; this.lowTold = ''; }
   // Another aircraft: between waves (same share of weapons, hull and fuel) or while the crew loads (empty, then filled completely)
   swapReady() { const p = this.trip.phase; return this.state === 'play' && !this.over && !this.dead && (p === 'REARM' || (this.rest > 0 && (!p || p === 'GUIDE'))); }
-  async swap(key) {
-    const W = this.world, [craft, model] = await Promise.all([W.aircraft(key, true, true), A.pit(key)]); if (!this.swapReady()) { craft.dispose(); return false; }
-    const o = this.player, j = new Jet(key), crew = this.trip.phase === 'REARM'; this.key = key; this.player = j; for (const k of ['pos', 'q', 'vd']) j[k].copy(o[k]); j.axes();
+  async swap(key, role = this.role) {
+    if (this.trip.phase !== 'REARM' || !LOADS[key]) role = this.role;      // the loadout changes only with the crew at the aircraft
+    const W = this.world, same = key === this.key, [craft, model] = await Promise.all([W.aircraft(key, true, true, role), A.pit(key)]); if (!this.swapReady()) { craft.dispose(); return false; }
+    const o = this.player, j = new Jet(key), crew = this.trip.phase === 'REARM'; this.key = key; this.role = role; this.player = j; for (const k of ['pos', 'q', 'vd']) j[k].copy(o[k]); j.axes();
     for (const k of ['speed', 'scale', 'thr', 'abCmd', 'gear', 'burn', 'aoa', 'gf', 'stam', 'black', 'path', 'stick']) j[k] = o[k]; const L = o.n, M = o.max, F = o.fuel / o.c.ab, H = o.hp / o.maxHp; j.maxHp = 100 + this.bonus.hp; this.refill();
-    if (crew) for (const k in j.n) j.n[k] = 0; else { for (const k in j.n) j.n[k] = M[k] ? Math.round(j.max[k] * L[k] / M[k]) : 0; j.hp = j.maxHp * H; j.fuel = j.c.ab * F; }
-    for (const m of this.missiles) if (m.target === o) m.target = j; this.craft.dispose(); this.pit.dispose(); this.craft = craft; this.pit = new Pit(W, key, model); this.pit.st = { ...STATIONS[key], ...A.index.racks[key] }; this.bayT = this.bayK = 0; if (crew) this.trip.rearm();
-    this.cut = .35; this.say(`換乘 ${j.c.name.split(' ')[0]}`); return true;
+    if (crew) { for (const k in j.n) j.n[k] = 0; if (same) { j.hp = j.maxHp * H; for (const k of ['gun', 'flare', 'chaff']) j.n[k] = Math.min(j.max[k], L[k]); } } else { for (const k in j.n) j.n[k] = M[k] ? Math.round(j.max[k] * L[k] / M[k]) : 0; j.hp = j.maxHp * H; j.fuel = j.c.ab * F; }
+    for (const m of this.missiles) if (m.target === o) m.target = j; this.craft.dispose(); this.pit.dispose(); this.craft = craft; this.pit = new Pit(W, key, model); this.pit.st = loading(key, role); this.bayT = this.bayK = 0; if (crew) this.trip.rearm();
+    this.cut = .35; this.say(same ? `改掛${ROLES[role]}武器` : `換乘 ${j.c.name.split(' ')[0]}`); return true;
   }
   airborne() { this.say('升空，由你操控'); this.input.showStick?.(); }
 
@@ -67,19 +69,19 @@ export class Game {
     const n = w + 1, all = ['B52', 'B1', 'B2'], types = w === 3 ? [...all, pick(all)] : Array.from({ length: n }, () => pick(['B52', 'B52', 'B1', 'B1', 'B2'])), a = rnd(0, 6.283), f = V(Math.sin(a), 0, Math.cos(a)), s = V(f.z, 0, -f.x), R = rnd(20000, 24000) + w * 900;
     types.forEach((k, i) => { const p = f.clone().multiplyScalar(R).addScaledVector(s, (i - (n - 1) / 2) * rnd(900, 1400)); const b = new Bomber(k, p, this.base); b.pos.y = rnd(...b.c.alt); b.name = b.c.name; this.bombers.push(b); });
     for (let i = 0; i < w; i++) { const b = this.bombers[(i >> 1) % this.bombers.length], sd = i & 1 ? 1 : -1, slot = [sd * (1050 + (i >> 1) * 280), 220 + (i >> 1) * 180]; const j = this.enemy(pick(['F16', 'F16', 'F15', 'F22']), V().copy(b.pos).addScaledVector(V().crossVectors(b.vd, V(0, 1, 0)), slot[0]).addScaledVector(b.vd, -slot[1]).add(V(0, 200, 0)), b, slot); j.face(b.vd); j.speed = b.speed + 40; }
-    if (this.mi === 2) for (let i = 0; i < w; i++) { const g = (32 + i * 25 + rnd(-7, 7)) / 57.3, r = 16000 + w * 2000 + i * 1800, k = (i + w) % 2 ? 'DESTROYER' : 'FRIGATE', b = new Body(k); b.pos.set(Math.sin(g) * r, 0, -Math.cos(g) * r); b.face(t.copy(b.pos).negate()); b.hp = b.maxHp = k === 'DESTROYER' ? 260 : 210; b.speed = 18 + 2 * w; b.isShip = b.big = true; b.name = k === 'DESTROYER' ? '驅逐艦' : '巡防艦'; b.ssm = k === 'DESTROYER' ? 4 : 3; b.sam = k === 'DESTROYER' ? 6 : 4; b.cd = 14; b.scd = 6; this.ships.push(b); }
+    if (this.mi === 2) for (let i = 0; i < w; i++) { const g = (32 + i * 25 + rnd(-7, 7)) / 57.3, r = 16000 + w * 2000 + i * 1800, k = (i + w) % 2 ? 'DESTROYER' : 'FRIGATE', b = new Body(k); b.pos.set(Math.sin(g) * r, 0, -Math.cos(g) * r); b.face(t.copy(b.pos).negate()); b.hp = b.maxHp = k === 'DESTROYER' ? 260 : 210; b.speed = 18 + 2 * w; b.isShip = b.big = true; b.name = k === 'DESTROYER' ? '驅逐艦' : '巡防艦'; b.ssm = k === 'DESTROYER' ? 4 : 3; b.sam = k === 'DESTROYER' ? 6 : 4; b.cd = 14; b.scd = 6; b.radar = new ShipRadar(); this.ships.push(b); }
     this.say(`第 ${w} 波：轟炸機 ${n} 架${this.mi === 2 ? `、敵艦 ${w} 艘` : ''}`, true); this.audio.play('scramble_alarm', .5);
   }
   enemy(k, p, anchor, slot) { const j = new Jet(k); j.pos.copy(p); j.speed = 460; j.hp = j.maxHp = 90; j.name = NAMES[k]; const m = { F22: [2, 3], F16: [2, 2], F15: [3, 4] }[k]; j.n = { srm: m[0], lrm: m[1], flare: 6, chaff: 5, gun: 0 }; j.pilot = new Pilot(j, anchor, slot); this.jets.push(j); return j; }
   hostiles() { return [...this.bombers, ...this.jets, ...this.missiles.filter(m => m.kind === 'SSM')]; }
 
   // ------------------------------------------------------------------ weapons
-  fire(from, kind, target, mine, at) { const m = new Missile(kind, at || t.copy(from.pos).addScaledVector(from.u || V(0, 1, 0), -1.6), from.f, target, mine); if (from.speed) m.speed = Math.max(m.speed * (kind === 'ASM' ? 1 : .8), from.speed * (from.scale ?? 1) + 60); this.missiles.push(m); this.audio.at('missile_launch', m.pos, 1); return m; }
+  fire(from, kind, target, mine, at) { const m = new Missile(kind, at || t.copy(from.pos).addScaledVector(from.u || V(0, 1, 0), -1.6), from.f, target, mine); if (kind === 'JSOW') m.speed = from.speed; else if (from.speed) m.speed = Math.max(m.speed * (kind === 'ASM' ? 1 : .8), from.speed * (from.scale ?? 1) + 60); this.missiles.push(m); this.audio.at(kind === 'JSOW' ? 'reload' : 'missile_launch', m.pos, 1); return m; }
   shoot(kind) {
-    const j = this.player, k = kind.toLowerCase(); if (this.trip.computer || this.trip.phase === 'READY' || this.dead) return this.say('升空後才能發射'); if (!j.ready(k)) return; if (!(j.n[k] > 0)) return this.say({ SRM: 'AIM-9X', LRM: 'AIM-120', ASM: 'AGM-84' }[kind] + ' 已用完，請返航補彈', true);
-    let T = kind === 'ASM' ? this.shipTarget() : this.target; if (!T) return this.say(kind === 'ASM' ? '前方沒有敵艦' : '沒有目標'); const d = T.pos.distanceTo(j.pos), lim = { SRM: 5000, LRM: 15000, ASM: 38000 }[kind];
-    if (T.isShip && kind !== 'ASM') return this.say(j.c.asm ? '打船請用 AGM-84 或機砲' : '打船請用機砲'); if (kind !== 'ASM' && !this.locked) return this.say('尚未鎖定'); if (d > lim) return this.say(`超出射程（${(d / 1000).toFixed(1)} / ${lim / 1000} 公里）`); if (kind === 'SRM' && t.copy(T.pos).sub(j.pos).normalize().dot(j.f) < .35) return this.say('目標不在前方');
-    const st = STATIONS[j.key][kind], s = st[Math.min(j.n[k], st.length) - 1]; if (st === STATIONS[j.key][kind] && STATIONS[j.key].inside && !(j.key === 'F35' && kind === 'SRM')) this.bayT = 1.3; this.fire(j, kind, T, true, V(s[0], s[1], -s[2]).applyQuaternion(j.q).add(j.pos)); j.n[k]--; j.cd[k] = kind === 'ASM' ? 2 : .7; this.world.puff(j.pos, ZERO, .8, [.9, .9, .9], .5, 2, 7); this.say({ SRM: 'FOX 2', LRM: 'FOX 3', ASM: 'AGM-84 發射' }[kind]);
+    const j = this.player, k = kind.toLowerCase(); if (this.trip.computer || this.trip.phase === 'READY' || this.dead) return this.say('升空後才能發射'); if (!j.ready(k)) return; if (kind === 'ASM' && !j.max.asm) return this.say('沒有反艦武器，回航母可改掛制海', true); if (!(j.n[k] > 0)) return this.say({ SRM: 'AIM-9X', LRM: 'AIM-120', ASM: ARM[j.arm] }[kind] + ' 已用完，請返航補彈', true);
+    let T = kind === 'ASM' ? this.shipTarget() : this.target; if (!T) return this.say(kind === 'ASM' ? '前方沒有敵艦' : '沒有目標'); const d = T.pos.distanceTo(j.pos), lim = { SRM: 5000, LRM: 15000, ASM: asmRange(j) }[kind];
+    if (T.isShip && kind !== 'ASM') return this.say(j.max.asm ? `打船請用 ${ARM[j.arm]} 或機砲` : '打船請用機砲，或回航母改掛制海'); if (kind !== 'ASM' && !this.locked) return this.say('尚未鎖定'); if (d > lim) return this.say(`超出射程（${(d / 1000).toFixed(1)} / ${+(lim / 1000).toFixed(1)} 公里）${kind === 'ASM' && j.arm === 'JSOW' ? '，爬高或加速可以滑更遠' : ''}`); if (kind === 'SRM' && t.copy(T.pos).sub(j.pos).normalize().dot(j.f) < .35) return this.say('目標不在前方');
+    const st = stations(j.key, this.role)[kind], s = st[Math.min(j.n[k], st.length) - 1]; if (STATIONS[j.key].inside && !(j.key === 'F35' && kind === 'SRM')) this.bayT = 1.3; this.fire(j, kind === 'ASM' ? j.arm : kind, T, true, V(s[0], s[1], -s[2]).applyQuaternion(j.q).add(j.pos)); j.n[k]--; j.cd[k] = kind === 'ASM' ? 2 : .7; this.world.puff(j.pos, ZERO, .8, [.9, .9, .9], .5, 2, 7); this.say({ SRM: 'FOX 2', LRM: 'FOX 3', ASM: `${ARM[j.arm]} ${j.arm === 'JSOW' ? '投放' : '發射'}` }[kind]);
   }
   shipTarget() { const j = this.player; if (this.target?.isShip) return this.target; let b = null, bs = -9; for (const s of this.ships) { const d = s.pos.distanceTo(j.pos), c = t.copy(s.pos).sub(j.pos).normalize().dot(j.f); if (d < 38000 && c > -.25 && c * .8 - d / 38000 > bs) { bs = c * .8 - d / 38000; b = s; } } return b; }
   bullet(from, dir, mine) { const g = STATIONS[from.key]?.gun || [0, 0, 5]; this.bullets.push({ p: V(g[0], g[1], -g[2]).applyQuaternion(from.q).add(from.pos), v: dir.clone().multiplyScalar(1200).addScaledVector(from.vd, from.speed * from.scale * .5), life: 1.7, mine }); }
@@ -137,7 +139,7 @@ export class Game {
     this.pull = !guide && j.vd.y < -.02 && agl - j.pullOut(Math.min(6, j.nmax || 5)) < Math.max(60, -j.vd.y * j.speed * 1.1);
   }
   soft(lim) { const j = this.player; return -j.vd.y * j.speed * j.scale < lim && Math.abs(j.r.y) < .3 && j.speed < 215; }
-  lowAmmo() { const j = this.player, L = []; if (this.trip.phase) return; for (const [k, n] of [['srm', 'AIM-9X'], ['lrm', 'AIM-120'], ['asm', 'AGM-84']]) if (j.max[k] && j.n[k] < j.max[k] && j.n[k] <= (k === 'asm' ? 0 : 1)) L.push(`${n} ${j.n[k] ? '剩 1 枚' : '用完'}`); this.low = L.join('、'); if (this.low && this.low !== this.lowTold) { this.lowTold = this.low; this.say(this.low + '，可按「返航」補彈', true); } }
+  lowAmmo() { const j = this.player, L = []; if (this.trip.phase) return; for (const [k, n] of [['srm', 'AIM-9X'], ['lrm', 'AIM-120'], ['asm', ARM[j.arm]]]) if (j.max[k] && j.n[k] < j.max[k] && j.n[k] <= (k === 'asm' ? 0 : 1)) L.push(`${n} ${j.n[k] ? '剩 1 枚' : '用完'}`); this.low = L.join('、'); if (this.low && this.low !== this.lowTold) { this.lowTold = this.low; this.say(this.low + '，可按「返航」補彈', true); } }
 
   contacts() { const j = this.player, R = j.c.radar * (this.subs.radar ? .6 : 1), o = []; for (const h of [...this.hostiles(), ...this.ships]) { const d = h.pos.distanceTo(j.pos); if (d > R * (h.isShip ? 1 : clamp(h.sig ** .5, .6, 1.1))) continue; o.push({ h, d, c: t.copy(h.pos).sub(j.pos).dot(j.f) / d }); } return o; }
   targets(dt) {
@@ -149,12 +151,18 @@ export class Game {
   cycle() { const C = this.contacts().filter(c => c.c > -.4).sort((a, b) => a.d - b.d); if (!C.length) return this.say('雷達上沒有目標'); const i = C.findIndex(c => c.h === this.target); this.pickTarget(C[(i + 1) % C.length].h); this.manual = true; }
 
   enemies(dt) {
-    let lk = false; for (const e of this.jets) { e.pilot.update(this, dt); lk ||= e.pilot.locking; } this.beingLocked = lk && !this.playerSafe;
+    let lk = false; for (const e of this.jets) { e.pilot.update(this, dt); lk ||= e.pilot.locking; } this.beingLocked = lk && !this.playerSafe; this._shipRadars(dt); if (this.shipState === 'LOCK') this.beingLocked = true;
     for (const b of this.bombers) b.update(this, dt); this.bombers = this.bombers.filter(b => b.hp > 0 && !b.away); this.jets = this.jets.filter(e => e.hp > 0);
-    const P = this.player; for (const s of this.ships) { const d = s.pos.length(); if (d > 9000) s.pos.addScaledVector(s.vd, s.speed * dt); s.cd -= dt; s.scd -= dt; if (d < 26000 && s.cd <= 0 && s.ssm > 0) { s.ssm--; s.cd = 16; const m = this.fire(s, 'SSM', this.sites[0], false, s.pos.clone().add(V(0, 16, 0))); m.speed = 240; m.name = '反艦飛彈'; this.say('敵艦發射反艦飛彈，擊落它', true); } const pd = P.pos.distanceTo(s.pos); if (pd < 11000 && s.scd <= 0 && s.sam > 0 && !this.playerSafe && this.shotGap <= 0) { s.sam--; s.scd = 9; this.shotGap = this.gap; const m = this.fire(s, 'LRM', P, false, s.pos.clone().add(V(0, 18, 0))); m.f.copy(P.pos).sub(s.pos).normalize(); m.speed = 400; } }
+    const P = this.player; for (const s of this.ships) { const d = s.pos.length(); if (d > 9000) s.pos.addScaledVector(s.vd, s.speed * dt); s.cd -= dt; s.scd -= dt; if (d < 26000 && s.cd <= 0 && s.ssm > 0) { s.ssm--; s.cd = 16; const m = this.fire(s, 'SSM', this.sites[0], false, s.pos.clone().add(V(0, 16, 0))); m.speed = 240; m.name = '反艦飛彈'; this.say('敵艦發射反艦飛彈，擊落它', true); } const pd = P.pos.distanceTo(s.pos); if (pd < SAM_REACH && s.radar.ready && s.scd <= 0 && s.sam > 0 && !this.playerSafe && this.shotGap <= 0) { s.sam--; s.scd = 9; this.shotGap = this.gap; const m = this.fire(s, 'LRM', P, false, s.pos.clone().add(V(0, 18, 0))); m.f.copy(P.pos).sub(s.pos).normalize(); m.speed = 400; m.guide = s; } }
     this.ships = this.ships.filter(s => s.hp > 0);
     if (this.mi === 1) this.sam.cd.forEach((c, i) => { this.sam.cd[i] -= dt; if (this.sam.cd[i] > 0) return; let b = null, bd = this.sam.range; for (const x of this.bombers) { const d = x.pos.distanceTo(this.sam.at[i]); if (d < bd) { bd = d; b = x; } } if (b) { this.sam.cd[i] = rnd(4.8, 6) * this.sam.rate; const m = new Missile('LRM', this.sam.at[i], t.copy(b.pos).sub(this.sam.at[i]), b, false); m.dmg = 62; m.friend = true; m.range = this.sam.range * 1.12; m.speed = 420; this.missiles.push(m); this.audio.at('missile_launch', m.pos, 1); } });
     this.ciws -= dt; if (this.ciws <= 0) { const near = this.mi === 2 ? this.missiles.find(m => m.kind === 'SSM' && m.pos.distanceTo(this.base) < 1800) : null; if (near) { this.ciws = 1; this.ciwsAt = near; if (Math.random() < .12) this.hurt(near, 9, 'CIWS'); } else { const b = this.bombs.find(b => b.pos.distanceTo(this.base) < 1750); if (b) { this.ciws = rnd(1.25, 1.75); if (Math.random() < .7) { b.life = 0; this.world.blast(b.pos, .5); } } } }
+  }
+  // every ship searches, tracks and locks; its missiles fly on the ship's illuminator and lose the way 1.2 s after the lock is gone
+  _shipRadars(dt) {
+    let top = null; const P = this.player, was = this.shipState; for (const s of this.ships) { s.radar.update(dt, s, P, !this.playerSafe && !this.trip.ground && P.hp > 0, this.decoys, SAM_REACH, this.bayK || 0); if (!top || s.radar.k > top.radar.k) top = s; }
+    this.shipState = top?.radar.state || 'SEARCH'; this.shipK = top?.radar.k || 0; if (this.shipState === 'LOCK' && was !== 'LOCK') this.audio.play('enemy_lock', .6);
+    for (const m of this.missiles) if (m.guide && !m.lost) { m.dark = m.guide.hp > 0 && m.guide.radar.k >= 1 ? 0 : (m.dark || 0) + dt; if (m.dark > 1.2) m.lost = true; }
   }
   shots(dt) {
     const W = this.world, P = this.player, near = this.world.cam.position;
@@ -186,7 +194,7 @@ export class Game {
     for (const [x, c] of this.crafts) if (!live.has(x)) { c?.dispose(); this.crafts.delete(x); }
     for (const w of this.wrecks) { w.t -= dt; w.v.y -= 30 * dt; w.pos.addScaledVector(w.v, dt); w.q.multiply(new THREE.Quaternion().setFromAxisAngle(t.set(.3, .1, 1).normalize(), w.s * dt)); w.c?.update(w.pos, w.q); if (Math.random() < dt * 28) W.puff(w.pos, t.set(rnd(-4, 4), 4, rnd(-4, 4)), 3.5, [1, .5, .2], .8, 3, 15, .8); if (w.pos.y < W.height(w.pos.x, w.pos.z)) { W.blast(w.pos, 1.3, true); w.t = 0; } if (w.t <= 0) w.c?.dispose(); } this.wrecks = this.wrecks.filter(w => w.t > 0);
     for (const s of this.sinking) { s.sink += dt; s.pos.y -= dt * .9; s.q.multiply(new THREE.Quaternion().setFromAxisAngle(t.set(0, 0, 1), dt * .012)); if (Math.random() < dt * 9) W.puff(t.copy(s.pos).add(t2.set(rnd(-30, 30), 22, rnd(-30, 30))), t2.set(6, 14, 0), 7, [.2, .15, .12], .75, 9, 45, .6, .1); } this.sinking = this.sinking.filter(s => s.sink < 36);
-    const mk = new Set([...this.missiles, ...this.bombs]); for (const m of mk) { let o = this.marks.get(m); if (!o) { o = missileMesh(m.kind || 'BOMB'); W.scene.add(o); this.marks.set(m, o); } o.position.copy(m.pos); o.quaternion.copy(m.q); } for (const [m, o] of this.marks) if (!mk.has(m)) { W.scene.remove(o); this.marks.delete(m); }
+    const mk = new Set([...this.missiles, ...this.bombs]); for (const m of mk) { let o = this.marks.get(m); if (!o) { o = missileMesh(m.kind || 'BOMB', true); W.scene.add(o); this.marks.set(m, o); } o.position.copy(m.pos); o.quaternion.copy(m.q); if (o.userData.wing) o.userData.wing.visible = m.age > .5; } for (const [m, o] of this.marks) if (!mk.has(m)) { W.scene.remove(o); this.marks.delete(m); }
     if (this.mi === 2) { const u = W.uni.uWake.value; this.ships.slice(0, 3).forEach((s, i) => u[i].set(s.pos.x, s.pos.z, Math.atan2(s.vd.x, -s.vd.z), 150)); for (let i = this.ships.length; i < 3; i++) u[i].w = 0; u[3].set(0, -42, 0, 320); }
     this.craft.g.visible = !this.dead; if (!this.dead) { this.craft.update(j.pos, j.q, { gear: j.gear, burn: j.burn, thr: j.thr, surf: surfaces(j, dt, this.trip.ground), inside: this.inside, eye: this.pit?.eye }); const T = this.trip, load = T.phase === 'REARM', n = load ? T.had : { SRM: j.n.srm, LRM: j.n.lrm, ASM: j.n.asm }; this.craft.setStores(n, load ? T.fresh : null);
       this.bayT = Math.max(0, (this.bayT || 0) - dt); this.bayK = clamp((this.bayK || 0) + (this.bayT > 0 || (load && T.t < T.total - 2.6) ? dt / .38 : -dt / .54), 0, 1); this.craft.setBay(this.bayK, n, load ? T.fresh : null); } this.pit?.update(this, !!this.inside && !this.dead, dt);

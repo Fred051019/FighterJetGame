@@ -37,7 +37,8 @@
 | [B1](https://sketchfab.com/3d-models/b1-59371234237e496da0f67cfcdc3acb20) | manilov.ap | CC BY 4.0 |
 | [Lowpoly B2 Spirit bomber](https://sketchfab.com/3d-models/lowpoly-b2-spirit-bomber-2ab3be1422064393a70485ee26e84cbe) | SIpriv | CC BY 4.0 |
 | [Type-055 Destroyer](https://sketchfab.com/3d-models/type-055-destroyer-f0a96b2475da407eb6ea2b430ba9ea85) | SB-129 | CC BY 4.0 |
-| [Carrier Scene](https://sketchfab.com/3d-models/carrier-scene-63968ab3f89d4a0ea8e8bae4f91ab40e)（航母、F/A-18） | Usman Zia | CC BY 4.0 |
+| [Carrier Scene](https://sketchfab.com/3d-models/carrier-scene-63968ab3f89d4a0ea8e8bae4f91ab40e)（航母） | Usman Zia | CC BY 4.0 |
+| [FA-18E with AGM-154A1 JSOW](https://sketchfab.com/3d-models/fa-18e-with-agm-154a1-jsow-fa556e5fd6e646429cf783de8d50f75a)（F/A-18E、AGM-154） | Jeyhun1985 | CC BY 4.0 |
 
 轉換後的 F-16、F-15、F-35 模型以 [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/) 分享。[CC BY 4.0 條款](https://creativecommons.org/licenses/by/4.0/)。three.js 為 MIT 授權，全文見 `THREE-LICENSE.txt`。
 

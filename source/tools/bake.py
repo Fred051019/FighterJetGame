@@ -73,6 +73,8 @@ def built(key, at=(0, 0, 0), uv=False):
 
 
 from control_surfaces import NAMES as SURF
+from gpu.feed import F18_DOORS
+from gpu.world import LEGS
 LANDS = ("F22", "F16", "F15", "F35", "F18")
 zt = zipfile.ZipFile("assets/gpu/textures.zip")
 for key in ["F22", "F16", "F15", "F35", "F18", "B52", "B1", "B2", "CARRIER"]:
@@ -115,13 +117,13 @@ for key in ["F22", "F16", "F15", "F35", "F18", "B52", "B1", "B2", "CARRIER"]:
             plain = t0 < 0
             out.append((dict(kind=kind, leg=leg, t0=t0, t1=t1, t2=t2), P, N, None if plain else U, C if plain or (C < 250).any() else None, J))
     if key == "F18":            # the source has no usable wheels: ours are built in code
-        for leg, name, at in ((0, "N", (0, -1.05, 4.75)), (1, "R", (1.35, -.95, -1.75)), (2, "L", (-1.35, -.95, -1.75))):
+        nose, main = LEGS[key][0][0], LEGS[key][1][0]
+        for leg, name, at in ((0, "N", nose), (1, "R", main), (2, "L", (-main[0], main[1], main[2]))):
             for m in built("P:LEG:" + name, at): out.append((dict(kind=1, leg=f"l{leg}", t0=-1, t1=-1, t2=-1), *m[1:]))
         for m in built("P:LEG:W"): out.append((dict(kind=1, leg="bay", t0=-1, t1=-1, t2=-1), *m[1:]))
-        for x, y, z, h, L, deg in ((.345, -1.84, 5.0, .36, 2.3, -66), (1.17, -1.70, -3.2, .56, 2.0, -54)):
-            for sg in (1, -1):
-                m = parts.Mesh(); m.box((sg * x, y - h / 2, z), (.03, h, L), (88, 91, 90))
-                out.append((dict(kind=1, leg=f"d{len(hinges)}", t0=-1, t1=-1, t2=-1), *arrays(m.done()[0])[1:])); hinges.append(dict(axis=2, p=[sg * x, y], a=deg * sg, ajar=False))
+        for n, d in enumerate(F18_DOORS):
+            for m in built(f"P:LEG:D{n}", (*d["p"], 0)): out.append((dict(kind=1, leg=f"d{n}", t0=-1, t1=-1, t2=-1), *m[1:]))
+            hinges.append(dict(axis=2, p=list(d["p"]), a=d["a"], ajar=False))
     if hinges: index["models"].setdefault(key, {})["doors"] = hinges
     index["models"].setdefault(key, {})["parts"] = pack(key, out)
 
@@ -162,12 +164,20 @@ pygame.init(); pygame.image.save(mfd.panel_print(), OUT + "/tex/panel.png"); Ima
 info = real_meshes.fighter_meshes()[2]
 index["eye"] = {k: [float(q) for q in np.asarray(info[k]["eye"])] for k in parts.COCKPITS}
 index["pit"] = {k: pack("pit_" + k, [(dict(part=m[0]), *m[1:]) for m in built("P:COCKPIT:" + k, uv=True)]) for k in parts.COCKPITS}
-from weapon_show import LAYOUT
+from weapon_show import LAYOUT, layout
 index["bays"] = {k: [dict(name=n, cut=[float(q) for r in b.cut() for q in r], doors=[[float(q) for r in d for q in r] for d in b.doors(1)]) for n, b in LAYOUT[k]["bays"].items()] for k in ("F22", "F35")}
 index["racks"] = {k: {j: [[float(q) for q in s.pos] for s in LAYOUT[k][i] if s.bay] for i, j in (("SRM5", "SRM"), ("LRM15", "LRM"))} for k in ("F22", "F35")}
-KIT = [f"BAY:{k}:{b['name']}" for k in index["bays"] for b in index["bays"][k]] + "LOADER LARM LTABLE TRAILER TRUCK HOOK JBD AIM120 AIM9 AGM84".split() + [f"CREW:{c}:{p}" for c, ps in
+index["racks"]["F35SEA"] = {j: [[float(q) for q in s.pos] for s in layout("F35", "SEA")[i]] for i, j in (("LRM15", "LRM"), ("AGM154", "ASM"))}
+KIT = [f"BAY:{k}:{b['name']}" for k in index["bays"] for b in index["bays"][k]] + "LOADER LARM LTABLE TRAILER TRUCK HOOK JBD AIM120 AIM9 AGM84 GLIDEWING".split() + [f"CREW:{c}:{p}" for c, ps in
     {"red": "stand work", "olive": "stand work", "brown": "stand work", "green": "kneel", "yellow": "stand up up2 wave point"}.items() for p in ps.split()]
-index["kit"] = pack("kit", [(dict(name=k), *m[1:]) for k in KIT for m in built("P:" + k)])
+def painted(key):
+    """A textured model with its picture sampled at the corners, so that it can use the plain kit material."""
+    f = np.load(f"assets/gpu/{key}.npz"); v, a, n, t = f["v"], *[int(q) for q in f["s"][0][1:4]]; P, N, I = flip(v["p"], v["n"][:, :3] / 127.0, f["i"][a:a + n])
+    im = Image.open(io.BytesIO(zt.read(f"{key}_{t}.jpg"))).convert("RGB"); im = np.asarray(im.resize((256, round(256 * im.height / im.width)), Image.BOX)); u = v["uv"].astype(float) % 1
+    C = im[np.minimum((u[:, 1] * im.shape[0]).astype(int), im.shape[0] - 1), np.minimum((u[:, 0] * 256).astype(int), 255)]; return dict(name=key), P, N, None, C, I
+
+
+index["kit"] = pack("kit", [(dict(name=k), *m[1:]) for k in KIT for m in built("P:" + k)] + [painted("AGM154")])
 
 import scenery
 from terrain import terrain_height_surface

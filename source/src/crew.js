@@ -29,7 +29,7 @@ export class Crew {
       }
       const tip = far + (x1 - far) * near, h = .92 + (y1 - .19 - .92) * lift, a = Math.asin(clamp((h - .8) / 2.45, -.5, .62)), face = -side * Math.PI / 2, bx = tip + 2.7 + 5 * leave;
       this.put('LOADER', o, side * bx, 0, z, face); this.put('LARM', o, side * (bx - .25), .8, z, face, a);
-      const ex = side * (bx - .25 - 2.45 * Math.cos(a)), ey = .8 + 2.45 * Math.sin(a); this.put('LTABLE', o, ex, ey, z); if (job && q < .66) this.put(MISSILE[job.k], o, ex, ey + (job.k === 'ASM' ? .27 : .19), z);
+      const ex = side * (bx - .25 - 2.45 * Math.cos(a)), ey = .8 + 2.45 * Math.sin(a); this.put('LTABLE', o, ex, ey, z); if (job && q < .66) this.put(job.mesh, o, ex, ey + ({ AGM84: .27, AGM154: .32 }[job.mesh] || .19), z);
       this.put(`CREW:${team}:${lift > .5 ? 'work' : 'stand'}`, o, side * (Math.max(x1, 1.2) + .9 + 2.6 * (1 - lift) + 6 * leave), 0, z + 1.9, face);
       this.put(`CREW:${team}:stand`, o, side * ((ship ? 11 : 13.6) + 2 * leave), 0, -3.6, face + .4);
     }

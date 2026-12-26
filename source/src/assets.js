@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 
 const ROOT = new URL('assets/', document.baseURI).href;
-const VER = '?v=5';        // raise with every release (also in index.html) so browsers never mix old and new files
+const VER = '?v=6';        // raise with every release (also in index.html) so browsers never mix old and new files
 export let index = null;
 const texLoader = new THREE.TextureLoader();
 const cache = new Map();
@@ -46,7 +46,7 @@ function geometry(buf, m) {
   return g;
 }
 
-const LOOK = { F22: [.35, .5, .75], F18: [.1, .52, 1], B52: [0, .62, .9], B1: [0, .58, .8], B2: [0, .5, .55], CARRIER: [0, .85, .95] };
+const LOOK = { F22: [.35, .5, .75], F18: [.1, .55, 1], B52: [0, .62, .9], B1: [0, .58, .8], B2: [0, .5, .55], CARRIER: [0, .85, .95] };
 
 export async function model(key) {
   if (!cache.has('m' + key)) cache.set('m' + key, (async () => {
