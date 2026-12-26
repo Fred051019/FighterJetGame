@@ -1,7 +1,7 @@
 // The three missions: rules, waves, weapons, damage. Drawing of moving things is fed from here.
 import * as THREE from 'three';
 import * as A from './assets.js';
-import { V, clamp, rnd, pick, Body, Jet, Missile, Pilot, Bomber, carry, asmRange, ARM, ROLES, LOADS } from './sim.js';
+import { V, clamp, rnd, pick, Body, Jet, Missile, Pilot, Bomber, carry, asmRange, ARM, ROLES, LOADS, roleFor } from './sim.js';
 import { missileMesh, STATIONS, stations, loading } from './world.js';
 import { ShipRadar } from './shipradar.js';
 import { Trip, site } from './trip.js';
@@ -35,7 +35,7 @@ export class Game {
     W.clouds(); W.particles();
   }
   async begin(mi, key, role = 'AIR') {
-    this.clear(); this.role = LOADS[key] ? role : 'AIR'; this.shipState = 'SEARCH'; this.shipK = 0; const W = this.world; this.mi = mi; this.key = key; this.mission = MISSIONS[mi]; const ship = mi >= 2; W.ocean = ship; W.uni.uOcean.value = ship ? 1 : 0;
+    this.clear(); this.role = roleFor(key, role); this.shipState = 'SEARCH'; this.shipK = 0; const W = this.world; this.mi = mi; this.key = key; this.mission = MISSIONS[mi]; const ship = mi >= 2; W.ocean = ship; W.uni.uOcean.value = ship ? 1 : 0;
     this.site = ship ? site.ship() : site.base(A.index.base_y); this.base = ship ? V(0, 18, 0) : V(0, A.index.base_y, 0);
     if (ship) { const g = new THREE.Group(); for (const p of await A.model('CARRIER')) { const m = new THREE.Mesh(p.geo, p.mat); m.receiveShadow = true; g.add(m); } g.add(this._deck); this.add(g); if (mi === 2) for (const [x, n, len] of [[950, -650, 155], [-1250, 1150, 134]]) { const s = await W.ship({ key: 'DESTROYER', len }); s.update(V(x, 0, -n), new THREE.Quaternion()); this.stage.push(s.g); } } else this.add(this._air);
     this.lamps = A.index.lights[ship ? 'deck' : 'airbase'].map(l => ({ p: V(l[0], l[1], l[2]), c: [l[3] / 255, l[4] / 255, l[5] / 255] }));
@@ -60,7 +60,7 @@ export class Game {
   // Another aircraft: between waves (same share of weapons, hull and fuel) or while the crew loads (empty, then filled completely)
   swapReady() { const p = this.trip.phase; return this.state === 'play' && !this.over && !this.dead && (p === 'REARM' || (this.rest > 0 && (!p || p === 'GUIDE'))); }
   async swap(key, role = this.role) {
-    if (this.strike || this.trip.phase !== 'REARM' || !LOADS[key]) role = this.role;      // the loadout changes only with the crew at the aircraft
+    role = roleFor(key, this.trip.phase === 'REARM' ? role : this.role);      // the loadout changes only with the crew at the aircraft
     const W = this.world, same = key === this.key, [craft, model] = await Promise.all([W.aircraft(key, true, true, role), A.pit(key)]); if (!this.swapReady()) { craft.dispose(); return false; }
     const o = this.player, j = new Jet(key), crew = this.trip.phase === 'REARM'; this.key = key; this.role = role; this.player = j; for (const k of ['pos', 'q', 'vd']) j[k].copy(o[k]); j.axes();
     for (const k of ['speed', 'scale', 'thr', 'abCmd', 'gear', 'burn', 'aoa', 'gf', 'stam', 'black', 'path', 'stick']) j[k] = o[k]; const L = o.n, M = o.max, F = o.fuel / o.c.ab, H = o.hp / o.maxHp; j.maxHp = 100 + this.bonus.hp; this.refill();
@@ -199,7 +199,7 @@ export class Game {
 
   // ------------------------------------------------------------------ put everything where it is now
   draw(dt) {
-    const W = this.world, j = this.player, wing = this.strike ? this.strike.wings.filter(w => w.shown).map(w => w.jet) : [], own = this.strike ? this.strike.raid.escorts.filter(s => s.hp > 0) : [], live = new Set([...this.jets, ...wing, ...own, ...(this.film?.jets || []), ...this.bombers, ...this.ships, ...this.sinking]); for (const x of live) { let c = this.crafts.get(x); if (c === undefined) { this.crafts.set(x, null); const M = this.crafts; (x.len ? W.ship(x) : W.aircraft(x.key, (!!x.wing || x.key === 'J15') && W.q.puffs >= 1500 || (!!x.big && !x.isShip), false, x.wing?.role)).then(c => { if (x.wing || x.key === 'J15') c.nearD = x.wing ? 130 : 260; if (M === this.crafts && live.has(x) && (x.hp > 0 || x.isShip)) M.set(x, c); else c.dispose(); }); } else if (c) { c.update(x.pos, x.q, { burn: x.burn || 0, gear: x.gear || 0 }); if (x.wing && c.has) c.setStores({ SRM: x.n.srm, LRM: x.n.lrm, ASM: x.n.asm }); } if (x.big && !x.isShip === false) continue; if (x.ab) W.glow(t.copy(x.pos).addScaledVector(x.f, -8), .6, 2, 1.1, .7, 1.6); }
+    const W = this.world, j = this.player, wing = this.strike ? this.strike.wings.filter(w => w.shown).map(w => w.jet) : [], own = this.strike ? this.strike.raid.escorts.filter(s => s.hp > 0) : [], live = new Set([...this.jets, ...wing, ...own, ...(this.film?.jets || []), ...this.bombers, ...this.ships, ...this.sinking]); for (const x of live) { let c = this.crafts.get(x); if (c === undefined) { this.crafts.set(x, null); const M = this.crafts; (x.len ? W.ship(x) : W.aircraft(x.key, (!!x.wing || x.key === 'J15') && W.q.puffs >= 1500 || (!!x.big && !x.isShip), false, x.wing?.task)).then(c => { if (x.wing || x.key === 'J15') c.nearD = x.wing ? 130 : 260; if (M === this.crafts && live.has(x) && (x.hp > 0 || x.isShip)) M.set(x, c); else c.dispose(); }); } else if (c) { c.update(x.pos, x.q, { burn: x.burn || 0, gear: x.gear || 0 }); if (x.wing && c.has) c.setStores({ SRM: x.n.srm, LRM: x.n.lrm, ASM: x.n.asm }); } if (x.big && !x.isShip === false) continue; if (x.ab) W.glow(t.copy(x.pos).addScaledVector(x.f, -8), .6, 2, 1.1, .7, 1.6); }
     for (const [x, c] of this.crafts) if (!live.has(x)) { c?.dispose(); this.crafts.delete(x); }
     for (const w of this.wrecks) { w.t -= dt; w.v.y -= 30 * dt; w.pos.addScaledVector(w.v, dt); w.q.multiply(new THREE.Quaternion().setFromAxisAngle(t.set(.3, .1, 1).normalize(), w.s * dt)); w.c?.update(w.pos, w.q); if (Math.random() < dt * 28) W.puff(w.pos, t.set(rnd(-4, 4), 4, rnd(-4, 4)), 3.5, [1, .5, .2], .8, 3, 15, .8); if (w.pos.y < W.height(w.pos.x, w.pos.z)) { W.blast(w.pos, 1.3, true); w.t = 0; } if (w.t <= 0) w.c?.dispose(); } this.wrecks = this.wrecks.filter(w => w.t > 0);
     for (const s of this.sinking) { s.sink += dt; const u = Math.min(1, s.sink / 48), e = u * u * (3 - 2 * u); s.speed *= Math.exp(-dt / 6); s.pos.addScaledVector(s.vd, s.speed * dt); s.pos.y = -3 * Math.min(1, s.sink / 12) - 58 * Math.max(1, s.k || 1) * Math.max(0, u - .22) ** 1.5; s.q.copy(s.q0).multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(s.stern * e, 0, s.list * Math.min(1, e * 1.6), 'XYZ'))); if (Math.random() < dt * 16) W.puff(this.fx.local(s, pick([-9, 9]), 0, rnd(-70, 60), t).setY(.6), t2.set(rnd(-2, 2), rnd(2, 9), rnd(-2, 2)), 3, [.86, .91, .94], .55, 3, 13, 0, 1); } this.sinking = this.sinking.filter(s => s.sink < 48); this.fx?.draw(dt); this.guns?.draw(dt); this.strike?.draw(dt);

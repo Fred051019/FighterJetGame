@@ -1,6 +1,10 @@
-// loadouts: stations from below, open bays, launch, menu; env JET ROLE
-module.exports = async ({ p, shot, begin }) => { const K = process.env.JET, Q = process.env.ROLE, n = K + Q;
-  await p.evaluate(([K, Q]) => { VD.set.mission = 2; VD.set.jet = K; VD.set.load[K] = Q; }, [K, Q]); await p.click('#missions button:nth-child(3)'); await p.waitForTimeout(1500); await shot(n + '_menu'); await begin(2, K);
-  await p.evaluate(() => { const g = VD.game, j = g.player; g.waves = () => {}; g.enemies = () => {}; g.jets.length = g.bombers.length = 0; g.trip.phase = null; j.gear = 0; g.fly = () => {}; window.fix = () => { j.pos.set(3000, 1500, -3000); j.q.identity(); j.axes(); j.vd.copy(j.f); j.speed = 450; }; fix(); for (const q of ['#play', '#hud']) document.querySelector(q).style.display = 'none'; window.cam = (a, e, d) => { const o = VD.orbit(); VD.setView('orbit'); o.on = true; o.a = a; o.e = e; o.d = d; o.back = 9; }; });
-  for (const [m, a, e, d, bay] of [['below', 2.5, -.75, 15, 0], ['bay', 2.9, -1.1, 9, 1]]) { if (bay && K !== 'F35') continue; await p.evaluate(([a, e, d, bay]) => { const g = VD.game; fix(); cam(a, e, d); for (let i = 0; i < 40; i++) { g.bayT = bay; VD.step(1 / 60); } fix(); }, [a, e, d, bay]); await shot(n + '_' + m); }
-  if (Q === 'SEA') { console.log(n, JSON.stringify(await p.evaluate(() => { const g = VD.game, j = g.player, s = g.ships[0]; fix(); s.pos.set(j.pos.x + 400, 0, j.pos.z - 9000); g.shoot('ASM'); for (let i = 0; i < 70; i++) VD.step(1 / 60); const m = g.missiles[0]; if (!m) return g.msg; j.pos.copy(m.pos).add({ x: 0, y: .5, z: 0 }); g.craft.g.visible = false; cam(2.2, .35, 9); const o = g.draw; VD.step(0.0001); g.craft.g.visible = false; return [g.msg.s, m.kind, m.speed | 0, j.n]; }))); await shot(n + '_away'); } };
+// loadouts of the fleet strike: both flights, menu, weapons changed on the deck
+module.exports = async ({ p, shot }) => {
+  const L = j => `${j.key} ${j.n.srm}/${j.n.lrm}/${j.n.asm}${j.arm || ''}`;
+  for (const [k, r] of [['EA18G', 'SEAD'], ['F35', 'AIR'], ['F18', 'AIR'], ['F18', 'SEA'], ['F35', 'SEA']]) {
+    await p.evaluate(([k, r]) => { VD.set.mission = 3; VD.set.jet = k; if (r !== 'SEAD') VD.set.load[k] = r; VD.game.filmSeen = true; document.querySelectorAll('#missions button')[3]?.click(); }, [k, r]); await p.waitForTimeout(700); if (r === 'AIR' || k === 'EA18G') await shot('menu_' + k);
+    console.log(await p.evaluate(async src => { const L = eval(src); await VD.start(); const g = VD.game, S = g.strike; return `ME ${L(g.player)} role ${g.role} flight ${S.role} | ` + S.wings.map(w => `${w.name} ${w.task} ${L(w.jet)}`).join(', '); }, L.toString()));
+    if (k === 'F18' && r === 'AIR') { await p.evaluate(() => { const g = VD.game; g.airTest = 1; for (let i = 0; i < 60; i++) VD.step(1 / 30); VD.render?.(); }); await shot('deck_F18');
+      console.log(await p.evaluate(async src => { const L = eval(src), g = VD.game; g.trip.set('REARM'); const out = []; for (const [k, r] of [['F18', 'SEA'], ['F35', 'AIR'], ['EA18G', 'AIR'], ['F35', 'SEA']]) { const ok = await g.swap(k, r); g.refill(); out.push(`${ok} ${L(g.player)} role ${g.role} flight ${g.strike.role}`); } return out.join(' ; '); }, L.toString())); }
+    await p.evaluate(() => document.querySelector('#quit').click()); await p.waitForTimeout(500);
+  } };

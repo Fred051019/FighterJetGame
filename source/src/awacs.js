@@ -8,7 +8,7 @@ export const LINES = {
   f_deck: ['DECK', '鷹眼一號，准許起飛。'], f_air: ['HAWK', '鷹眼一號就位，雷達開始搜索。'], f_new: ['HAWK', '發現新目標，稍候。'], f_group: ['HAWK', '水面艦隊：一艘航母，六艘護航艦。'], f_fleet: ['HAWK', '是山東艦，整個艦隊正朝我們駛來。'],
   f_j15: ['HAWK', '四架殲-15 衝著我方艦隊來，他們發射了！'], f_vampire: ['HAWK', '反艦飛彈來襲！四枚，貼著海面！'], f_brace: ['CAPT', '全員抓緊，準備承受撞擊！'], f_alarm: ['CAPT', '驅逐艦中彈！全員戰鬥部署，兩個編隊立即出擊！'], f_wing1: ['DECK', '三號彈射器，發射！'], f_wing2: ['DECK', '二號彈射器，發射！'],
   launch: ['CAPT', '所有戰機起飛，向長機集合。'], heading: ['HAWK', '攻擊長機，航向 {h}，敵艦隊距離 {d} 公里。'], bandits: ['HAWK', '敵機！殲-15 正從山東艦起飛，保持編隊。'], weapons: ['HAWK', '所有編隊解散，自由開火！'],
-  razor_go: ['HAWK', '壓制編隊，打掉敵艦雷達。反艦編隊先等待。'], hammer_go: ['HAWK', '敵艦雷達正在失效，反艦編隊，前進發射！'], carrier_go: ['HAWK', '山東艦起火了，所有戰機集中攻擊航母！'], sky_clear: ['HAWK', '空中已無敵機，全力攻擊敵艦。'], jam_now: ['HAWK', '咆哮者，現在開啟電戰干擾。'], jam_on: ['HAWK', '干擾生效，趁現在進攻！'],
+  ghost_go: ['HAWK', '壓制編隊，打掉敵艦雷達。反艦編隊先等待。'], hammer_go: ['HAWK', '敵艦雷達正在失效，反艦編隊，前進發射！'], carrier_go: ['HAWK', '山東艦起火了，所有戰機集中攻擊航母！'], sky_clear: ['HAWK', '空中已無敵機，全力攻擊敵艦。'], jam_now: ['HAWK', '咆哮者，現在開啟電戰干擾。'], jam_on: ['HAWK', '干擾生效，趁現在進攻！'],
   ship_next: ['HAWK', '下一個目標是敵艦，航向 {h}，距離 {d} 公里。'], help_wing: ['HAWK', '僚機需要支援，敵機在航向 {h}，距離 {d} 公里。'], rearm: ['HAWK', '你的飛彈用完了，返回航母補彈。'],
   on_you: ['HAWK', '敵機盯上你了！方位 {h}，距離 {d} 公里。'], break: ['HAWK', '飛彈來襲！急轉，放干擾彈！'], locked: ['HAWK', '敵艦鎖定你了，快降低高度！'],
   radar_down: ['HAWK', '命中，那艘船的雷達失效了。'], ship_down: ['HAWK', '一艘敵艦正在下沉！'], splash: ['HAWK', '擊落一架，漂亮！'], lost_one: ['HAWK', '我們損失一架，提高警覺。'],
@@ -31,7 +31,7 @@ export class Voice {
 // line: urgency, seconds it stays true, seconds until it may be said again
 const RULES = {
   won: [10, 20, 999], break: [9, 2, 16], vampire: [8, 8, 30], raid: [8, 10, 30], carrier_hit: [8, 6, 25], weapons: [8, 8, 999], bandits: [8, 8, 999], locked: [7, 3, 28], on_you: [7, 4, 40], escort_hit: [7, 7, 25], launch: [7, 10, 999],
-  carrier_go: [6, 25, 999], hammer_go: [6, 25, 999], razor_go: [6, 12, 999], ship_down: [6, 9, 14], raid_over: [5, 8, 30], rearm: [5, 25, 90], jam_now: [5, 6, 75], sky_clear: [4, 12, 150], radar_down: [4, 5, 22], splash: [4, 5, 12], lost_one: [4, 7, 35], jam_on: [3, 5, 70],
+  carrier_go: [6, 25, 999], hammer_go: [6, 25, 999], ghost_go: [6, 12, 999], ship_down: [6, 9, 14], raid_over: [5, 8, 30], rearm: [5, 25, 90], jam_now: [5, 6, 75], sky_clear: [4, 12, 150], radar_down: [4, 5, 22], splash: [4, 5, 12], lost_one: [4, 7, 35], jam_on: [3, 5, 70],
   heading: [2, 6, 20], ship_next: [1, 5, 30], help_wing: [1, 5, 30],
 };
 const QUIET = 17;      // seconds without news until the controller says where to go next

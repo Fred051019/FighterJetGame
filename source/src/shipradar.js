@@ -1,12 +1,12 @@
 // Radar of the enemy ships: search, track, lock. Same rules as the PC version's ship_radar.py.
 // A ship may fire surface-to-air missiles only after a steady lock, and each missile needs that lock all the way.
-import { clamp } from './sim.js';
+import { clamp, stealth } from './sim.js';
 
 const REACH = { DESTROYER: 34000, FRIGATE: 27000 }, ANTENNA = 28, TRACK = .35, TO_LOCK = 9, FORGET = 5;      // m, m, share, s, s
 const table = (x, X, Y) => { if (x <= X[0]) return Y[0]; for (let i = 1; i < X.length; i++) if (x < X[i]) return Y[i - 1] + (Y[i] - Y[i - 1]) * (x - X[i - 1]) / (X[i] - X[i - 1]); return Y[Y.length - 1]; };
 
 // relative reach (fourth root of the radar cross-section), 1 = F/A-18E with stores; an open weapon bay shows
-export const signature = (j, bay = 0) => (j.key === 'F35' ? .42 + (j.n.srm > 0 ? .03 : 0) + .3 * bay : .86 + .014 * Math.min(10, j.n.lrm + 2 * j.n.asm)) * (j.ab ? 1.06 : 1);
+export const signature = (j, bay = 0) => (j.key === 'F35' ? .42 * stealth(j) + (j.n.srm > 0 ? .03 : 0) + .3 * bay : .86 + .014 * Math.min(10, j.n.lrm + 2 * j.n.asm)) * (j.ab ? 1.06 : 1);
 export function reach(ship, j, bay) {
   const h = Math.max(1, j.pos.y), r = (REACH[ship.key] || 30000) * signature(j, bay) * table(h, [25, 60, 150, 450], [.22, .34, .62, 1]);      // reflections off the water hide a low aircraft
   return Math.min(r, 4120 * (Math.sqrt(ANTENNA) + Math.sqrt(h)));      // horizon over a 4/3 earth

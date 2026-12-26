@@ -70,10 +70,10 @@ class Interceptor {
 
 // ---------------------------------------------------------------- aircraft flown by the computer
 // aircraft and task of every place in the two flights; AIR = keeps the J-15s off the others
-const FLIGHTS = { SEAD: ['壓制', [['EA18G', 'SEAD'], ['EA18G', 'SEAD'], ['F35', 'SEAD'], ['F35', 'SEAD'], ['F35', 'AIR']]], SEA: ['反艦', [['F18', 'SEA'], ['F18', 'SEA'], ['F18', 'SEA'], ['F35', 'SEA'], ['F35', 'AIR']]] };
+const FLIGHTS = { SEAD: ['壓制', [['EA18G', 'SEAD'], ['EA18G', 'SEAD'], ['EA18G', 'SEAD'], ['F35', 'AIR'], ['F18', 'AIR']]], SEA: ['反艦', [['F18', 'SEA'], ['F18', 'SEA'], ['F18', 'SEA'], ['F35', 'SEA'], ['F35', 'SEA']]] };
 const TASK = { SEAD: '壓制雷達', AIR: '制空', SEA: '反艦' }, BANDITS = 68000, ENGAGE = 54000, CONTACT = 36000, GAP = 3.2;      // distances to the enemy carrier, and to the nearest J-15
 const HOLD = 1.5, STROKE = 2.3, CLIMB = 5.5;
-export const FLIGHT_NAME = { SEAD: '防空壓制', SEA: '反艦' };
+export const flightOf = role => role === 'SEA' ? 'SEA' : 'SEAD';      // the fighters fly with the EA-18Gs and protect them
 // places behind the leader: right, up, ahead (m); during the approach the other flight is ahead on the left, clear of the buttons
 const SLOTS = [[0, 0, 0], [42, -4, -38], [-42, -4, -38], [84, -8, -76], [-84, -8, -76]], SECOND = [-135, 12, 185], CRUISE = 500, WING_HP = 175, REARM = 24;
 const STANDOFF = { EA18G: 43000, F35: 40000, F18: 46000 }, FIGHT = { SEAD: 24000, SEA: 15000, AIR: 52000 }, J15_RADAR = 62000;
@@ -189,12 +189,13 @@ class J15Pilot extends Pilot {
 // ---------------------------------------------------------------- the mission
 export class Strike {
   constructor(G) {
-    this.G = G; this.role = G.role; this.jammer = new Jammer(); this.order = 'ATTACK'; this.clock = 0; this.harmAt = null; this.waited = 0; this.log = []; this.think = 0; this.sams = []; this.shipT = null; this.kills = this.lost = this.sunk = this.flightKills = 0; this.launchIn = 0; this.onDeck = ON_DECK + IN_THE_AIR; this.phase = 'INBOUND'; this.nextLaunch = 2; this.wonAt = null; this.stats = { shot: 0, stopped: 0, guns: 0, fired: 0, hit: 0 };
+    this.G = G; this.role = flightOf(G.role);      // this.role: the player's flight, G.role: what the aircraft carries
+    this.jammer = new Jammer(); this.order = 'ATTACK'; this.clock = 0; this.harmAt = null; this.waited = 0; this.log = []; this.think = 0; this.sams = []; this.shipT = null; this.kills = this.lost = this.sunk = this.flightKills = 0; this.launchIn = 0; this.onDeck = ON_DECK + IN_THE_AIR; this.phase = 'INBOUND'; this.nextLaunch = 2; this.wonAt = null; this.stats = { shot: 0, stopped: 0, guns: 0, fired: 0, hit: 0 };
     const a = rnd(-.42, .42), out = this.outward = V(Math.sin(a), 0, -Math.cos(a)), right = V(-out.z, 0, out.x), c = a + Math.PI + rnd(-.12, .12); this.guide = V().copy(G.base).setY(0).addScaledVector(out, DISTANCE); this.course = V(Math.sin(c), 0, -Math.cos(c));
     const n = {}; this.ships = FORMATION.map(([k, x, z]) => { n[k] = (n[k] || 0) + 1; const s = new Ship(k, FORMATION.filter(q => q[0] === k).length > 1 ? n[k] : 0); s.at = [x, z]; s.face(this.course); return s; }); this.place(0); G.ships = [...this.ships];
     this.guns = new CloseInGuns(G.world, this.ships); this.guns.wear = (x, d) => { if (x !== G.player || !G.playerSafe) G.hurt(x, d, 'CIWS'); }; this.guns.follow();
     this.wings = []; for (const role of ['SEAD', 'SEA']) {
-      const kinds = [...FLIGHTS[role][1]], mine = role === this.role; if (mine) { const i = kinds.findIndex(k => k[0] === G.key); kinds.splice(i >= 0 ? i : role === 'SEAD' ? kinds.length - 1 : 0, 1); }
+      const kinds = [...FLIGHTS[role][1]], mine = role === this.role; if (mine) kinds.splice(kinds.findIndex(k => k[0] === G.key && k[1] === G.role), 1);
       kinds.forEach(([k, task], i) => { const w = new Wing(k, role, i + (mine ? 2 : 1), G.base, out, task); w.state = 'WAIT'; this.wings.push(w); }); }
     this.hawkeye = new Hawkeye(G.world, G.base, out); this.splashes = 0; this.raid = new Raid(this); this.awacs = new Controller(this);
   }
@@ -212,7 +213,7 @@ export class Strike {
     if (this.phase === 'INBOUND') {
       if (d < BANDITS) { this.phase = 'BANDITS'; this.awacs.say('bandits'); } }
     const near = Math.min(1e9, ...G.jets.filter(e => e.deck === undefined).flatMap(e => jets.map(j => e.pos.distanceTo(j.pos))));
-    if (d < ENGAGE || near < CONTACT || G.missiles.some(m => NAVAL[m.kind])) { this.phase = 'ENGAGED'; for (const k of ['SEAD', 'AIR', 'SEA']) { const L = this.wings.filter(w => w.task === k && w.alive); if (L.length) this.radio(`${TASK[k]}：${L.map(w => w.name.replace(/ (\d) 號/, '$1')).join('、')}`); } G.say('自由接戰，隊友會自行攻擊'); this.awacs.say('weapons'); this.awacs.say('razor_go'); }
+    if (d < ENGAGE || near < CONTACT || G.missiles.some(m => NAVAL[m.kind])) { this.phase = 'ENGAGED'; for (const k of ['SEAD', 'AIR', 'SEA']) { const L = this.wings.filter(w => w.task === k && w.alive); if (L.length) this.radio(`${TASK[k]}：${L.map(w => w.name.replace(/ (\d) 號/, '$1')).join('、')}`); } G.say('自由接戰，隊友會自行攻擊'); this.awacs.say('weapons'); this.awacs.say('ghost_go'); }
   }
   blueAll() { const G = this.G; return [...(this.flying ? [G.player] : []), ...this.wings.filter(w => w.airborne).map(w => w.jet)]; }
   airStart(j, pos, head, speed) { j.pos.copy(pos); j.face(flat(head)); j.speed = speed; j.scale = 1; j.gear = 0; this.G.trip.phase = null; this.G.setThrottle(.78); }
@@ -282,9 +283,9 @@ export class Strike {
   async takeover() {
     const G = this.G, L = this.wings.filter(w => w.alive); if (this.taking) return; if (!L.length) { G.dead = 1e9; return G.end(false, '兩個編隊全數損失'); } this.taking = true;
     const v = w => (w.airborne ? 16 : 0) + (w.role === this.role ? 8 : 0) + (w.state !== 'RTB' ? 4 : 0) + Math.min(3, w.jet.n.asm) + w.jet.hp / 1000, w = L.sort((a, b) => v(b) - v(a))[0], W = G.world; let craft, model;
-    try { [craft, model] = await Promise.all([W.aircraft(w.kind, true, true, w.role), A.pit(w.kind)]); } catch (e) { console.error(e); this.taking = false; G.dead = 2; return; }
+    try { [craft, model] = await Promise.all([W.aircraft(w.kind, true, true, w.task), A.pit(w.kind)]); } catch (e) { console.error(e); this.taking = false; G.dead = 2; return; }
     if (G.strike !== this || !w.alive) { craft.dispose(); this.taking = false; if (G.strike === this) G.dead = .1; return; }
-    this.wings = this.wings.filter(o => o !== w); this.role = G.role = w.role; const old = w.jet, up = w.airborne; G.become(w.kind, craft, model); const j = G.player; this.taking = false;
+    this.wings = this.wings.filter(o => o !== w); this.role = w.role; G.role = w.task; const old = w.jet, up = w.airborne; G.become(w.kind, craft, model); const j = G.player; this.taking = false;
     if (up) { this.airStart(j, old.pos, old.f, old.speed); for (const k of ['srm', 'lrm', 'asm', 'flare', 'chaff']) j.n[k] = Math.min(j.n[k], old.n[k]); j.fuel = Math.min(j.fuel, old.fuel); j.hp = j.maxHp * Math.max(.3, old.hp / old.maxHp); for (const m of G.missiles) if (m.target === old) m.target = j; } else G.trip.ready();
     if (w.jam) this.jammer = w.jam; G.cut = .35; G.say(`接手${w.name}的戰機`);
   }

@@ -1,7 +1,7 @@
 // fleet strike pictures: close views of the ships, a wingman, a J-15, the cockpit, and the change to a wingman after a loss
 module.exports = async ({ p, shot }) => { const K = process.env.KIND || 'EA18G', R = process.env.ROLE || 'SEAD';
-  await p.evaluate(() => { VD.set.mission = 3; }); await p.evaluate(async ([k, r]) => { VD.set.jet = k; VD.set.flight = r; document.querySelectorAll('#missions button')[3].click(); }, [K, R]); await p.waitForTimeout(2000); await shot('a_menu');
-  await p.evaluate(async ([k, r]) => { VD.set.jet = k; VD.set.flight = r; await VD.start(); }, [K, R]); await p.waitForTimeout(500);
+  await p.evaluate(() => { VD.set.mission = 3; }); await p.evaluate(async ([k, r]) => { VD.set.jet = k; VD.set.load[k] = r; document.querySelectorAll('#missions button')[3].click(); }, [K, R]); await p.waitForTimeout(2000); await shot('a_menu');
+  await p.evaluate(async ([k, r]) => { VD.set.jet = k; VD.set.load[k] = r; await VD.start(); }, [K, R]); await p.waitForTimeout(500);
   const step = n => p.evaluate(n => { for (let i = 0; i < n; i++) VD.step(1 / 30); }, n);
   await step(30); await shot('b_start');
   const at = async (i, dx, dy, dz, n) => { await p.evaluate(([i, dx, dy, dz]) => { const g = VD.game, s = g.strike.ships[i], j = g.player; j.pos.copy(s.pos); j.pos.x += dx; j.pos.y = dy; j.pos.z += dz; g.strike.shipT = s; j.hp = j.maxHp; }, [i, dx, dy, dz]); await step(3); await shot(n); };

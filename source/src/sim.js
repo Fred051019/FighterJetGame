@@ -160,14 +160,18 @@ export class Missile {
   }
 }
 
-// Weapon loadouts of the carrier fighters: AIR air superiority, SEA anti-ship. "asm" counts either anti-ship weapon.
+// Weapon loadouts of the carrier fighters: AIR air superiority (air-to-air missiles only), SEA anti-ship; the AGM-88 belongs to the EA-18G alone (SEAD). "asm" counts either anti-ship weapon.
 export const LOADS = {
-  F35: { AIR: { srm: 2, lrm: 4, asm: 0 }, SEA: { srm: 2, lrm: 2, asm: 2, arm: 'JSOW' }, SEAD: { srm: 2, lrm: 2, asm: 2, arm: 'HARM' } },
-  F18: { AIR: { srm: 2, lrm: 10, asm: 0 }, SEA: { srm: 2, lrm: 2, asm: 4, arm: 'ASM' }, SEAD: { srm: 2, lrm: 2, asm: 4, arm: 'HARM' } },
-  EA18G: { SEA: { srm: 0, lrm: 2, asm: 2, arm: 'HARM' }, SEAD: { srm: 0, lrm: 2, asm: 2, arm: 'HARM' } },
+  F35: { AIR: { srm: 2, lrm: 4, asm: 0 }, SEA: { srm: 2, lrm: 2, asm: 2, arm: 'JSOW' } },
+  F18: { AIR: { srm: 2, lrm: 10, asm: 0 }, SEA: { srm: 2, lrm: 2, asm: 4, arm: 'ASM' } },
+  EA18G: { SEAD: { srm: 0, lrm: 2, asm: 2, arm: 'HARM' } },
 };
 export const ROLES = { AIR: '制空', SEA: '制海' }, ARM = { ASM: 'AGM-84', JSOW: 'AGM-154', HARM: 'AGM-88' };
-export const carry = (key, role) => LOADS[key]?.[role] || LOADS[key]?.AIR || JETS[key];
+// the role an aircraft really has: the EA-18G knows one only
+export const roleFor = (key, role) => !LOADS[key] ? 'AIR' : LOADS[key][role] ? role : Object.keys(LOADS[key])[0];
+export const carry = (key, role) => LOADS[key]?.[roleFor(key, role)] || JETS[key];
+// an F-35 with air-to-air missiles only is found later by every radar (share of the reach)
+export const stealth = j => j.key === 'F35' && !j.max?.asm ? .84 : 1;
 // how far the anti-ship weapon reaches from here: the glide bomb lives on the height and speed it is released with
 export const asmRange = j => j.arm === 'HARM' ? (j.pos.y < 3000 ? 26000 + 16000 * clamp((j.pos.y - 100) / 2900, 0, 1) : 42000 + 16000 * clamp((j.pos.y - 3000) / 6000, 0, 1)) : j.arm === 'JSOW' ? clamp(9 * .85 * (j.pos.y + ((j.speed * KNOT) ** 2 - 25600) / 19.62), 2500, 60000) : 38000;
 
@@ -200,7 +204,7 @@ export class Pilot {
     j.thr = clamp(j.trim + (sp - j.speed) * .0035, .12, 1); if (j.speed > sp + 60) j.abCmd = false; else if (sp - j.speed > 130) j.abCmd = true;
     j.steer(goal.normalize(), gain, dt, limit); j.physics(dt); j.pos.y = Math.max(j.pos.y, G.world.height(j.pos.x, j.pos.z) + 25);
     // weapons
-    const sig = P.sig * (P.ab ? 1.18 : 1), ir = d < 4200 && front > .86, rad = d < Math.min(this.sight || 1e9, 13500 * Math.min(1.1, .55 + sig * .5)) && front > .8; this.locking = false;
+    const sig = P.sig * stealth(P) * (P.ab ? 1.18 : 1), ir = d < 4200 && front > .86, rad = d < Math.min(this.sight || 1e9, 13500 * Math.min(1.1, .55 + sig * .5)) && front > .8; this.locking = false;
     if (seen && (ir || rad) && this.state === 'ATTACK') {
       this.lockT += dt * (this.dull || 1); this.locking = true;
       if (this.lockT > (ir ? 2 : 3.6) && (!me || G.shotGap <= 0) && this.wait <= 0) { const k = ir && j.n.srm > 0 ? 'srm' : rad && d > 2500 && j.n.lrm > 0 ? 'lrm' : null; if (k) { j.n[k]--; this.wait = rnd(9, 15); this.lockT = 0; if (me) G.shotGap = G.gap; const m = G.fire(j, k.toUpperCase(), P, false); if (this.blue) m.friend = true; else if (j.key === 'J15') m.mesh = k === 'srm' ? 'PL10' : 'PL15'; } }

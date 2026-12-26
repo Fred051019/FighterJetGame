@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 
 const ROOT = new URL('assets/', document.baseURI).href;
-const VER = '?v=9';        // raise with every release (also in index.html) so browsers never mix old and new files
+const VER = '?v=10';        // raise with every release (also in index.html) so browsers never mix old and new files
 export let index = null;
 export const body = k => k === 'EA18G' ? 'F18' : k;      // the Growler shares the Super Hornet's airframe
 
