@@ -5,6 +5,8 @@ import { V, clamp, rnd, pick, Body, Jet, Pilot, LOADS, ARM, asmRange, carry } fr
 import { ShipRadar, signature } from './shipradar.js';
 import { CloseInGuns } from './naval.js';
 import { Hawkeye, catapult } from './opening.js';
+import { Controller } from './awacs.js';
+import { Raid } from './raid.js';
 
 const table = (x, X, Y) => { if (x <= X[0]) return Y[0]; for (let i = 1; i < X.length; i++) if (x < X[i]) return Y[i - 1] + (Y[i] - Y[i - 1]) * (x - X[i - 1]) / (X[i] - X[i - 1]); return Y[Y.length - 1]; };
 const UP = V(0, 1, 0), t = V(), t2 = V(), flat = (v, o = V()) => o.copy(v).setY(0).normalize(), hyp = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
@@ -28,14 +30,14 @@ export const burn = (reach, j) => j <= 0 || reach <= 0 ? reach : (1 / reach ** 4
 // ---------------------------------------------------------------- the fleet
 // model, length, hull k (1 = 155 m), health, radar and missile range against an F/A-18E, missiles guided at once, stock, close-in guns: right, up, ahead, clear direction
 const CLASSES = {
-  CV17: { name: '山東艦', model: 'SHANDONG', len: 305, deck: 18, hp: 700, radar: 52000, sam: 9000, rails: 1, stock: 30, guns: [[-29, 12, 96, -1, .5], [26, 12, 100, 1, .5], [-24, 12, -120, -1, -.6], [22, 12, -118, 1, -.6]] },
+  CV17: { name: '山東艦', model: 'SHANDONG', len: 305, deck: 18, hp: 1050, radar: 52000, sam: 9000, rails: 1, stock: 30, guns: [[-29, 12, 96, -1, .5], [26, 12, 100, 1, .5], [-24, 12, -120, -1, -.6], [22, 12, -118, 1, -.6]] },
   T055: { name: '055', model: 'DESTROYER', len: 180, deck: 9.5, hp: 330, radar: 62000, sam: 45000, rails: 3, stock: 48, guns: [[0, 13.8, 34, 0, 1], [0, 13.7, -59, 0, -1]] },
   T052D: { name: '052D', model: 'DESTROYER', len: 157, deck: 8.5, hp: 260, radar: 54000, sam: 38000, rails: 2, stock: 32, guns: [[0, 11.9, 29.5, 0, 1], [0, 11.8, -51, 0, -1]] },
   T054A: { name: '054A', model: 'FRIGATE', len: 134, deck: 7.5, hp: 210, radar: 40000, sam: 22000, rails: 1, stock: 24, guns: [[0, 10.3, 25.5, 0, 1], [0, 10.2, -44, 0, -1]] },
   T901: { name: '901 補給艦', model: 'SHIP901', len: 241, deck: 14, hp: 420, radar: 0, sam: 0, rails: 0, stock: 0, guns: [[-8, 24, 96, -.4, 1], [8, 24, -92, .4, -1]] },
 };
 const FORMATION = [['CV17', 0, 0], ['T055', 250, 2500], ['T052D', -2500, 900], ['T052D', 2650, 700], ['T054A', -1900, -2100], ['T054A', 2050, -2300], ['T901', 350, -1650]];
-const DISTANCE = 88000, KNOTS = 15, AGAINST = { ASM: [9500, .26], JSOW: [13000, .26], HARM: [13000, .26] }, JAMMED_PK = .45, IN_THE_AIR = 4, ON_DECK = 5;
+const DISTANCE = 88000, KNOTS = 30, AGAINST = { ASM: [9500, .33], JSOW: [13000, .33], HARM: [13000, .26] }, JAMMED_PK = .45, IN_THE_AIR = 4, ON_DECK = 5;
 export const NAVAL = { ASM: 1, JSOW: 1, HARM: 1 };
 
 class Ship extends Body {
@@ -92,13 +94,13 @@ class Wing {
   threat(G) { let b = null, n = 9500; for (const m of G.missiles) if (m.target === this.jet && !m.friend && !m.mine && !m.lost) { const d = m.pos.distanceTo(this.jet.pos); if (d < n) { n = d; b = m; } } return [b, n]; }
   bandit(S) {
     const j = this.jet, R = FIGHT[this.task] * (this.kind === 'EA18G' ? .55 : 1); if (j.n.lrm + j.n.srm <= 0) return null; let b = null, bs = 1e9;
-    for (const e of S.G.jets) { if (e.hp <= 0 || e.deck !== undefined) continue; const d = e.pos.distanceTo(j.pos); if (d < R) { const s = d + 7000 * S.wings.filter(w => w !== this && w.pilot.foe === e).length; if (s < bs) { bs = s; b = e; } } } return b;
+    for (const e of S.G.jets) { if (e.hp <= 0 || e.deck !== undefined) continue; const d = e.pos.distanceTo(j.pos), red = this.task === 'AIR' && e.pilot.raid; if (d < (red ? 80000 : R)) { const s = d - (red ? 40000 : 0) + 7000 * S.wings.filter(w => w !== this && w.pilot.foe === e).length; if (s < bs) { bs = s; b = e; } } } return b;
   }
   pickShip(S) {
     const j = this.jet; let b = null, top = -1e9; for (const s of S.alive) {
       const L = S.G.missiles.filter(m => m.target === s && NAVAL[m.kind]), d = s.pos.distanceTo(j.pos); let v;
       if (j.arm === 'HARM') { if (s.out) continue; v = { T055: 1.6, T052D: 1.3, T054A: .8, CV17: .7 }[s.kind] - .75 * L.filter(m => m.kind === 'HARM').length; }
-      else { const load = L.reduce((a, m) => a + m.dmg, 0) * .45; if (load > s.hp * 1.3) continue; v = { CV17: 1.5, T055: .75, T052D: .7, T054A: .6, T901: .45 }[s.kind] + (s.out ? .35 : 0) - .8 * load / s.maxHp; if (this.num % 2 && s.kind === 'CV17' && S.radars()[0] > 2) v -= .9; }
+      else { const load = L.reduce((a, m) => a + m.dmg, 0) * .45; if (load > s.hp * 1.3) continue; v = { CV17: 1.5, T055: .75, T052D: .7, T054A: .6, T901: .45 }[s.kind] + (s.out ? .35 : 0) - .8 * load / s.maxHp; if (S.awacs.focus) v += s.kind === 'CV17'; else if (this.num % 2 && s.kind === 'CV17' && S.radars()[0] > 2) v -= .9; }
       v -= d / 60000; if (v > top) { top = v; b = s; } } return b;
   }
   done() { const j = this.jet; return j.hp < j.maxHp * .45 || (j.n.asm <= 0 && (this.task === 'SEA' || j.n.lrm + j.n.srm <= 0)); }
@@ -170,7 +172,7 @@ const DECK_RUN = 5.2, DECK_Z = [60, 80, 100, 120, 140, 152], DECK_Y = [16.7, 17.
 class J15Pilot extends Pilot {
   constructor(j, S) { super(j); this.S = S; this.re = rnd(0, 2); this.foe = null; this.owed = 0; this.side = pick([-1, 1]); }
   update(G, dt) {
-    const j = this.j, S = this.S; if (j.deck !== undefined) return this.jump(dt); this.owed += dt; if (this.owed < .031 && j.pos.distanceTo(G.player.pos) > 3500) return; dt = this.owed; this.owed = 0; this.locking = false; const L = S.blue();
+    const j = this.j, S = this.S; if (j.deck !== undefined) return this.jump(dt); this.owed += dt; if (this.owed < .031 && j.pos.distanceTo(G.player.pos) > 3500) return; dt = this.owed; this.owed = 0; this.locking = false; if (this.raid) { this.foe = null; j.cooldown(dt); return fly(j, S.raid.way(this, dt), 600, dt, .7, j.speed < 560); } const L = S.blue();
     if ((this.re -= dt) <= 0 || (this.foe && !L.includes(this.foe))) { this.re = rnd(2, 3.5); this.foe = this.choose(L); } if (!this.foe) { j.cooldown(dt); return this.patrol(dt); }
     const n = noise(j.pos, this.foe.pos, S.sources()); this.sight = burn(J15_RADAR, n); this.dull = n > 0 ? .5 : 1; super.update(G, dt); if (this.foe !== G.player) this.locking = false;
   }
@@ -187,31 +189,30 @@ class J15Pilot extends Pilot {
 // ---------------------------------------------------------------- the mission
 export class Strike {
   constructor(G) {
-    this.G = G; this.role = G.role; this.jammer = new Jammer(); this.order = 'ATTACK'; this.clock = 0; this.harmAt = null; this.waited = 0; this.log = []; this.think = 0; this.sams = []; this.shipT = null; this.kills = this.lost = this.sunk = this.flightKills = 0; this.launchIn = 0; this.onDeck = ON_DECK + IN_THE_AIR; this.phase = 'INBOUND'; this.nextLaunch = 2; this.nextCall = 14; this.wonAt = null; this.stats = { shot: 0, stopped: 0, guns: 0, fired: 0, hit: 0 };
-    const a = rnd(-.42, .42), out = this.outward = V(Math.sin(a), 0, -Math.cos(a)), right = V(-out.z, 0, out.x), c = a + Math.PI / 2 * pick([-1, 1]) + rnd(-.3, .3); this.guide = V().copy(G.base).setY(0).addScaledVector(out, DISTANCE); this.course = V(Math.sin(c), 0, -Math.cos(c));
+    this.G = G; this.role = G.role; this.jammer = new Jammer(); this.order = 'ATTACK'; this.clock = 0; this.harmAt = null; this.waited = 0; this.log = []; this.think = 0; this.sams = []; this.shipT = null; this.kills = this.lost = this.sunk = this.flightKills = 0; this.launchIn = 0; this.onDeck = ON_DECK + IN_THE_AIR; this.phase = 'INBOUND'; this.nextLaunch = 2; this.wonAt = null; this.stats = { shot: 0, stopped: 0, guns: 0, fired: 0, hit: 0 };
+    const a = rnd(-.42, .42), out = this.outward = V(Math.sin(a), 0, -Math.cos(a)), right = V(-out.z, 0, out.x), c = a + Math.PI + rnd(-.12, .12); this.guide = V().copy(G.base).setY(0).addScaledVector(out, DISTANCE); this.course = V(Math.sin(c), 0, -Math.cos(c));
     const n = {}; this.ships = FORMATION.map(([k, x, z]) => { n[k] = (n[k] || 0) + 1; const s = new Ship(k, FORMATION.filter(q => q[0] === k).length > 1 ? n[k] : 0); s.at = [x, z]; s.face(this.course); return s; }); this.place(0); G.ships = [...this.ships];
     this.guns = new CloseInGuns(G.world, this.ships); this.guns.wear = (x, d) => { if (x !== G.player || !G.playerSafe) G.hurt(x, d, 'CIWS'); }; this.guns.follow();
     this.wings = []; for (const role of ['SEAD', 'SEA']) {
       const kinds = [...FLIGHTS[role][1]], mine = role === this.role; if (mine) { const i = kinds.findIndex(k => k[0] === G.key); kinds.splice(i >= 0 ? i : role === 'SEAD' ? kinds.length - 1 : 0, 1); }
       kinds.forEach(([k, task], i) => { const w = new Wing(k, role, i + (mine ? 2 : 1), G.base, out, task); w.state = 'WAIT'; this.wings.push(w); }); }
-    this.hawkeye = new Hawkeye(G.world, G.base, out);
+    this.hawkeye = new Hawkeye(G.world, G.base, out); this.splashes = 0; this.raid = new Raid(this); this.awacs = new Controller(this);
   }
-  dispose() { this.guns.dispose(); this.hawkeye.dispose(); }
+  dispose() { this.guns.dispose(); this.hawkeye.dispose(); this.raid.dispose(); this.awacs.voice.stop(); }
   get engaged() { return this.phase === 'ENGAGED'; }
   // ---- launch and approach
   nextToLaunch() { return this.wings.filter(w => w.alive && w.state === 'WAIT').sort((a, b) => a.num - b.num || (a.role !== this.role) - (b.role !== this.role))[0]; }
   // the player sits on the catapult, four wingmen are in the air, the others follow
   openingDone() {
     for (const w of this.wings) if (w.state === 'LAUNCH') w.inTheAir(this, 1100 + 300 * w.num); let far = 3600; while (this.wings.filter(w => w.airborne).length < 4) { this.nextToLaunch().inTheAir(this, far); far -= 900; }
-    this.clock = 0; this.log = []; this.G.say('油門推到底，彈射起飛'); this.radio('艦長：全機升空，跟上領隊'); }
+    this.clock = 0; this.log = []; this.G.say('油門推到底，彈射起飛'); this.raid.firstHit(); this.awacs.say('launch'); }
   advance(dt) {
     const G = this.G, P = G.player; if ((this.nextLaunch -= dt) <= 0) { const w = this.nextToLaunch(); if (w) { this.bow = !this.bow && G.trip.phase !== 'READY' && !G.trip.computer; w.launch(this.bow ? 2 : 3, this); this.nextLaunch = GAP; G.audio.at('burner_light', w.jet.pos); } else this.nextLaunch = 1; }      // the bow only when the player has left
     if (this.engaged) return; const jets = this.blueAll(), d = Math.min(1e9, ...jets.map(j => hyp(j.pos, this.guide)));
     if (this.phase === 'INBOUND') {
-      if (this.flying && !G.trip.phase && (this.nextCall -= dt) <= 0) { this.nextCall = 24; const x = this.guide.x - P.pos.x, z = this.guide.z - P.pos.z; this.radio(`鷹眼一號：航向 ${String(Math.round((Math.atan2(x, -z) * 57.296 + 360) % 360)).padStart(3, '0')}，敵艦隊 ${Math.round(Math.hypot(x, z) / 1000)} 公里`); }
-      if (d < BANDITS) { this.phase = 'BANDITS'; this.radio('鷹眼一號：山東艦上的殲-15 正在起飛'); G.say('殲-15 起飛了，保持編隊', true); G.audio.play('radio', .8); } }
+      if (d < BANDITS) { this.phase = 'BANDITS'; this.awacs.say('bandits'); } }
     const near = Math.min(1e9, ...G.jets.filter(e => e.deck === undefined).flatMap(e => jets.map(j => e.pos.distanceTo(j.pos))));
-    if (d < ENGAGE || near < CONTACT || G.missiles.some(m => NAVAL[m.kind])) { this.phase = 'ENGAGED'; for (const k of ['SEAD', 'AIR', 'SEA']) { const L = this.wings.filter(w => w.task === k && w.alive); if (L.length) this.radio(`${TASK[k]}：${L.map(w => w.name.replace(/ (\d) 號/, '$1')).join('、')}`); } this.radio('鷹眼一號：全隊解散，自由接戰'); G.say('自由接戰，隊友會自行攻擊'); G.audio.play('radio', .8); }
+    if (d < ENGAGE || near < CONTACT || G.missiles.some(m => NAVAL[m.kind])) { this.phase = 'ENGAGED'; for (const k of ['SEAD', 'AIR', 'SEA']) { const L = this.wings.filter(w => w.task === k && w.alive); if (L.length) this.radio(`${TASK[k]}：${L.map(w => w.name.replace(/ (\d) 號/, '$1')).join('、')}`); } G.say('自由接戰，隊友會自行攻擊'); this.awacs.say('weapons'); this.awacs.say('razor_go'); }
   }
   blueAll() { const G = this.G; return [...(this.flying ? [G.player] : []), ...this.wings.filter(w => w.airborne).map(w => w.jet)]; }
   airStart(j, pos, head, speed) { j.pos.copy(pos); j.face(flat(head)); j.speed = speed; j.scale = 1; j.gear = 0; this.G.trip.phase = null; this.G.setThrottle(.78); }
@@ -228,7 +229,7 @@ export class Strike {
     const F = this.wings.filter(o => o.role === w.role && o.airborne && o.state !== 'RTB'), i = Math.max(0, F.indexOf(w)), P = this.G.player; if (w.role === this.role && this.flying && !this.G.trip.computer && (this.order === 'HOLD' || (P.pos.distanceTo(w.jet.pos) < 30000 && P.vd.dot(flat(t.copy(this.guide).sub(P.pos), t2)) > -.15))) return [P, SLOTS[Math.min(4, i + 1)]];
     return i ? [F[0].jet, SLOTS[Math.min(4, i)]] : [null, SLOTS[0]];
   }
-  go() { return (this.harmAt !== null && this.clock > this.harmAt + 12) || this.waited > 40; }      // the anti-ship flight waits for the suppression, but not for ever
+  go() { return this.awacs.cleared || (this.harmAt !== null && this.clock > this.harmAt + 12) || this.waited > 40; }      // the anti-ship flight waits for the suppression, but not for ever
   radio(s) { this.log = [...this.log, [this.clock, s]].slice(-4); }
   arm(m, w) { m.friend = !m.mine; m.by = w; if (m.kind === 'HARM' && this.harmAt === null) this.harmAt = this.clock; this.stats.fired++; }
 
@@ -240,7 +241,7 @@ export class Strike {
 
   // ---- one step
   update(dt) {
-    const G = this.G, was = new Map(this.alive.map(s => [s, s.radar.state])); this.clock += dt; this.jammer.update(dt); this.place(dt); this.advance(dt); this.think += dt; const jets = this.blue(), src = this.sources();
+    const G = this.G, was = new Map(this.alive.map(s => [s, s.radar.state])); this.clock += dt; this.jammer.update(dt); this.place(dt); this.advance(dt); this.raid.update(dt); this.awacs.update(dt); this.think += dt; const jets = this.blue(), src = this.sources();
     if (this.think >= .125) { for (const s of this.alive) s.look(this.think, jets, G.player, G.bayK || 0, G.decoys, src); this.think = 0; }
     this.defend(dt); this.shoot(dt, jets); this.guns.follow(); const naval = G.missiles.filter(m => NAVAL[m.kind] && (m.mine || m.friend)), c = this.ships[0].pos; for (const m of this.guns.update(dt, naval.filter(m => m.pos.distanceTo(c) < 7000), [], jets.filter(j => j.pos.distanceTo(c) < 7000), (n, p) => G.audio.at(n, p, .9))) { this.stats.guns++; this.stopped(m, true); }
     let top = null; for (const s of this.alive) { const r = s.radar; if (!top || r.k > top.k) top = r; if (r.state === 'LOCK' && was.get(s) !== 'LOCK' && this.flying) { G.audio.play('enemy_lock', .6); } } G.shipState = this.flying && !G.playerSafe && top ? top.state : 'SEARCH'; G.shipK = top?.k || 0; if (G.shipState === 'LOCK') G.beingLocked = true;
@@ -272,6 +273,7 @@ export class Strike {
   }
   // a missile has hit something; called before the damage is counted
   hit(T, m) {
+    if (T.own) return this.raid.hit(T, m);
     if (T.isShip) { T.last = m.mine ? 'mine' : 'wing'; this.stats.hit++; const left = Math.max(0, T.hp - m.dmg) / T.maxHp, s = m.kind === 'HARM' && !T.out ? (T.out = true, T.tracks.clear(), m.mine && (this.G.score += 400), `${T.name}雷達失效`) : `命中${T.name}，剩 ${Math.round(left * 100)}%`; if (left > 0) m.mine ? this.G.say(s) : this.radio(s); }
     else if (T.key === 'J15' && m.friend && T.hp > 0 && T.hp <= m.dmg) { this.flightKills++; this.radio('隊友擊落一架殲-15'); }
   }
@@ -289,6 +291,6 @@ export class Strike {
   // wakes of the four nearest ships
   wakes(u) { const c = this.G.world.cam.position, L = this.alive.sort((a, b) => a.pos.distanceToSquared(c) - b.pos.distanceToSquared(c)); const far = c.distanceTo(this.G.base) > 30000; for (let i = 0; i < 4; i++) { const s = L[i]; if (i === 3 && !far) u[3].set(0, -42, 0, 320); else if (s) u[i].set(s.pos.x, s.pos.z, Math.atan2(s.vd.x, -s.vd.z), s.len); else u[i].w = 0; } }
   draw(dt) {
-    const W = this.G.world, c = W.cam.position; this.guns.draw(dt); if (!this.G.film) this.hawkeye.station(this.clock); for (const i of this.sams) { if (i.age < 9) W.glow(t.copy(i.pos).addScaledVector(i.f, -3), 1.2, 3.4, 2.1, 1, 3); i.tr = (i.tr || 0) + i.speed * dt; const s = W.q.puffs < 1500 ? 34 : 18; if (i.pos.distanceTo(c) < 14000 && i.age < 9) while (i.tr > s) { i.tr -= s; W.puff(t.copy(i.pos).addScaledVector(i.f, -i.tr - 3), t2.set(rnd(-2, 2), rnd(-1, 2), rnd(-2, 2)), 4.5, [.92, .92, .93], .5, 1.6, 7); } }
+    const W = this.G.world, c = W.cam.position; this.guns.draw(dt); this.raid.guns.draw(dt); if (!this.G.film) this.hawkeye.station(this.clock); for (const i of this.sams) { if (i.age < 9) W.glow(t.copy(i.pos).addScaledVector(i.f, -3), 1.2, 3.4, 2.1, 1, 3); i.tr = (i.tr || 0) + i.speed * dt; const s = W.q.puffs < 1500 ? 34 : 18; if (i.pos.distanceTo(c) < 14000 && i.age < 9) while (i.tr > s) { i.tr -= s; W.puff(t.copy(i.pos).addScaledVector(i.f, -i.tr - 3), t2.set(rnd(-2, 2), rnd(-1, 2), rnd(-2, 2)), 4.5, [.92, .92, .93], .5, 1.6, 7); } }
   }
 }

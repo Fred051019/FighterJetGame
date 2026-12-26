@@ -224,7 +224,7 @@ def lights(L):
 
 
 index["lights"] = {"airbase": lights(L)}
-sb, L = scenery.build_carrier(g)[:2]; first = sb.gpu_skip[0]; batch("deck", sb, [first]); index["lights"]["deck"] = lights(L)
+sb, L = scenery.build_carrier(g)[:2]; first = sb.gpu_skip[0]; batch("deck", sb, [first] + [s for s, m in zip(sb.gpu_skip, sb.gpu_models) if m[0] in ("DESTROYER", "FRIGATE")]); index["lights"]["deck"] = lights(L)      # the escorts are drawn one by one: they can burn and sink
 index["lane"] = dict(angle=scenery.LANE_ANGLE, origin=list(scenery.LANE_ORIGIN), deck=scenery.DECK_Y, cat=[list(p) for p in scenery.CATAPULT1], outline=[list(p) for p in scenery.DECK_OUTLINE])
 
 # terrain: 48 m grid, delta coded, two byte planes; the same periodic 49 km map as on the PC
@@ -243,4 +243,11 @@ z = zipfile.ZipFile("assets/audio/fx/sounds.zip")
 for n in "ext_idle ext_mil ext_ab int_mil wind_low gun_loop gun_tail missile_launch missile_pass blast_near_0 blast_far_0 blast_kill crash flare_0 enemy_lock warning altitude_warning lock_seeking lock_solid reload gear tyre roll scramble_alarm burner_light asm_launch jsow_release ship_hit ship_sink ciws jammer hawkeye klaxon radio".split():
     rate = "24000" if n in ("ext_idle", "ext_mil", "int_mil", "wind_low", "roll") else "32000"
     subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-i", "pipe:0", "-ac", "1", "-ar", rate, "-c:a", "libmp3lame", "-b:a", "64k", f"{OUT}/snd/{n}.mp3"], input=z.read(n + ".ogg"), check=True)
+# the voices of the fleet strike in one file; the page plays pieces of it
+z, GAP, RATE = zipfile.ZipFile("assets/audio/voice/voice.zip"), .25, 24000; clips, parts, at = {}, [], .5; parts.append(np.zeros(int(.5 * RATE), "<i2"))
+for f in sorted(z.namelist()):
+    p = np.frombuffer(subprocess.run(["ffmpeg", "-loglevel", "error", "-f", "ogg", "-i", "pipe:0", "-ac", "1", "-ar", str(RATE), "-f", "s16le", "pipe:1"], input=z.read(f), stdout=subprocess.PIPE, check=True).stdout, "<i2")
+    clips[f[:-4]] = [round(at, 4), round(len(p) / RATE, 4)]; parts += [p, np.zeros(int(GAP * RATE), "<i2")]; at += (len(p) + int(GAP * RATE)) / RATE
+p = np.concatenate(parts); index["voice"] = dict(clips=clips, onset=round(int(np.argmax(np.abs(p) >= .02 * 32768)) / RATE, 4))
+subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-f", "s16le", "-ar", str(RATE), "-ac", "1", "-i", "pipe:0", "-c:a", "libmp3lame", "-b:a", "48k", f"{OUT}/snd/voice.mp3"], input=p.tobytes(), check=True)
 json.dump(index, open(OUT + "/index.json", "w"), separators=(",", ":"))

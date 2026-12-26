@@ -1,4 +1,5 @@
 // Head-up display: one 2-D canvas over the scene.
+import { WHO } from './awacs.js';
 import { V, clamp, ARM, asmRange } from './sim.js';
 const B = '#7ec8ff';
 const G = '#8dffb9', A = '#ffc65c', R = '#ff6257', DIM = 'rgba(170,255,205,.82)';
@@ -10,8 +11,8 @@ export class Hud {
   spot(v, cam) { p.copy(v).project(cam); return { x: (p.x * .5 + .5) * this.w, y: (.5 - p.y * .5) * this.h, back: p.z > 1 }; }
   text(s, x, y, size = 13, col = G, al = 'center', w = 700) { const c = this.x; c.font = `${w} ${size}px ${F}`; c.textAlign = al; c.textBaseline = 'middle'; const lw = c.lineWidth, ss = c.strokeStyle; c.lineJoin = 'round'; c.lineWidth = 2.4; c.strokeStyle = 'rgba(4,12,18,.45)'; c.strokeText(s, x, y); c.fillStyle = col; c.fillText(s, x, y); c.lineWidth = lw; c.strokeStyle = ss; }
   line(...q) { const c = this.x; c.beginPath(); for (let i = 0; i < q.length; i += 2) i ? c.lineTo(q[i], q[i + 1]) : c.moveTo(q[i], q[i + 1]); c.stroke(); }
-  draw(g, cam) { this.my = this.w < 780 && g.sites.length > 1 ? 104 + this.safe.t : Math.max(this.h * .165, 58 + this.safe.t);
-    this.clear(); if (g.film) return g.film.draw(this); const c = this.x, { w, h, safe: s } = this, j = g.player, cx = w / 2; c.lineWidth = 1.6; c.strokeStyle = G; if (g.dead) { this._msg(g, cx); return; }
+  draw(g, cam) { this.my = this.w < 780 && (g.sites.length > 1 || g.strike) ? 104 + this.safe.t : Math.max(this.h * .165, 58 + this.safe.t);
+    this.clear(); if (g.film) return g.film.draw(this); const c = this.x, { w, h, safe: s } = this, j = g.player, cx = w / 2; c.lineWidth = 1.6; c.strokeStyle = G; if (g.dead) { this._msg(g, cx); this._voice(g, s); return; }
     const film = g.trip.computer;
     if (!film) {
       const f = this.spot(V().copy(j.pos).addScaledVector(j.f, 4000), cam), v = this.spot(V().copy(j.pos).addScaledVector(j.vd, 4000), cam);
@@ -39,7 +40,7 @@ export class Hud {
     else if (g.shipState === 'LOCK') this.text('敵艦雷達鎖定，貼海飛，或側飛放干擾彈', cx, this.my + 25, 14, R, 'center', 800);
     else if (g.beingLocked) this.text('被敵方雷達鎖定', cx, this.my + 25, 13, A);
     else if (g.shipState === 'TRACK') this.text(`敵艦雷達追蹤中 ${Math.round(g.shipK * 100)}%`, cx, this.my + 25, 13, A);
-    this._status(g, s); this._msg(g, cx);
+    this._status(g, s); this._msg(g, cx); this._voice(g, s);
     if (j.black > .02) { const q = c.createRadialGradient(cx, h / 2, h * .2 * (1 - j.black), cx, h / 2, h * (1.1 - j.black * .6)); q.addColorStop(0, `rgba(0,0,0,${Math.max(0, j.black - .5)})`); q.addColorStop(1, `rgba(0,0,0,${Math.min(1, j.black * 1.6)})`); c.fillStyle = q; c.fillRect(0, 0, w, h); }
     if (g.flash > 0) { c.fillStyle = `rgba(220,40,30,${g.flash * .5})`; c.fillRect(0, 0, w, h); }
   }
@@ -77,6 +78,13 @@ export class Hud {
       c.strokeStyle = col; c.lineWidth = sel ? 2 : 1.2; c.strokeRect(p.x - 7, p.y - 5, 14, 10); c.lineWidth = 1.6; if (!sel && (used.some(u => Math.abs(u[0] - p.x) < 62 && Math.abs(u[1] - p.y) < 34))) continue; used.push([p.x, p.y]); this.text(sel ? `${s.name}　${(d / 1000).toFixed(0)} 公里` : s.name, p.x, p.y + 16, sel ? 12 : 10, col);
       if (sel) { const lim = asmRange(j), st = !s.c.radar ? '沒有雷達' : s.out ? '雷達失效' : s.jam > .3 ? '雷達受干擾' : '雷達運作中'; this.text(st, p.x, p.y + 30, 10, s.out ? DIM : s.jam > .3 ? B : A); this.text(!j.n.asm ? `${ARM[j.arm]} 用完，返航補彈` : d < lim ? `${ARM[j.arm]} 可發射` : `射程 ${(lim / 1000).toFixed(0)} 公里`, p.x, p.y - 15, 11, j.n.asm && d < lim ? R : A); }
     }
+  }
+  // what the controller says, in lines that fit between the stick and the buttons
+  _voice(g, s) {
+    const n = g.strike?.awacs.voice.now, c = this.x; if (!n) return; const L = s.l + 172, R = this.w - s.r - 238, room = R - L - 16, z = this.w < 760 ? 12 : 15, X = (L + R) / 2; c.font = `700 ${z}px B612, system-ui, "PingFang TC", "Noto Sans TC", "Microsoft JhengHei", sans-serif`;
+    const who = WHO[n.who], a = c.measureText(who).width + 10, rows = [['', a]]; for (const p of n.text.match(/[^，。！：]+[，。！：]?/g)) { const w = c.measureText(p).width, r = rows[rows.length - 1]; if (r[1] + w > room && r[0]) rows.push([p, w]); else { r[0] += p; r[1] += w; } }
+    const H = z * 1.45, W = Math.max(...rows.map(r => r[1])), y0 = this.h - s.b - (g.trip.computer ? 66 : 10) - H * rows.length; c.fillStyle = 'rgba(6,14,18,.62)'; c.fillRect(X - W / 2 - 8, y0 - 3, W + 16, H * rows.length + 6);
+    rows.forEach(([t, w], i) => { const x = X - w / 2, y = y0 + H * (i + .5); if (!i) this.text(who, x, y, z, '#ffc65c', 'left', 700); this.text(t, x + (i ? 0 : a), y, z, '#eef2f4', 'left', 700); });
   }
   _msg(g, cx) { if (g.msg) this.text(g.msg.s, cx, this.my, 16, g.msg.bad ? A : '#eafff3', 'center', 700); if (g.trip.label && g.trip.computer) this.text(g.trip.label, cx, this.my + 21, 12, DIM); }
   _gates(g, cam, cx) {
