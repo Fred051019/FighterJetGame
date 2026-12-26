@@ -58,7 +58,7 @@ const row = (k, v) => `<dt>${k}</dt><dd>${v}</dd>`;
 function fill() {
   $('#missions').innerHTML = MISSIONS.map((m, i) => `<button data-i="${i}" aria-pressed="${i === set.mission}"><img src="img/${m.id}-s.jpg" alt=""><span><b>${m.name}</b><span>${m.text}</span></span></button>`).join(''); const J = MISSIONS[set.mission].jets; if (!J.includes(set.jet)) set.jet = J[0];
   $('#jets').innerHTML = J.map(k => { const [a, n] = JETS[k].name.split(/ (.+)/); return `<button data-k="${k}" aria-pressed="${k === set.jet}"><b>${a}</b><span>${n}</span></button>`; }).join(''); const c = JETS[set.jet];
-  $('#spec').innerHTML = `<b>${c.role}</b><dl>${row('極速', c.mach.toFixed(2) + ' 馬赫')}${row('最大過載', c.g + ' G')}${row('AIM-9X', c.srm)}${row('AIM-120', c.lrm)}${c.asm ? row('AGM-84', c.asm) : ''}</dl>${set.jet === 'F35' ? '<p>沒有反艦飛彈，打船要用機砲</p>' : ''}`;
+  $('#spec').innerHTML = `<b>${c.role}</b><dl>${row('極速', ({ F22: 2.23, F16: 2.03, F15: 2.21, F35: 1.57, F18: 1.59 })[set.jet].toFixed(1) + ' 馬赫')}${row('最大過載', c.g + ' G')}${row('AIM-9X', c.srm)}${row('AIM-120', c.lrm)}${c.asm ? row('AGM-84', c.asm) : ''}</dl>${set.jet === 'F35' ? '<p>沒有反艦飛彈，打船要用機砲</p>' : ''}`;
 }
 $('#missions').onclick = e => { const b = e.target.closest('button'); if (b) { set.mission = +b.dataset.i; fill(); save(); showJet(); } }; $('#jets').onclick = e => { const b = e.target.closest('button'); if (b) { set.jet = b.dataset.k; fill(); save(); showJet(); } };
 let showN = 0; async function showJet() { const n = ++showN, k = set.jet, c = await world.aircraft(k); if (n !== showN || mode !== 'menu') return c.dispose(); show?.dispose(); show = c; show.setStores({ SRM: 9, LRM: 9, ASM: 9 }); number(k); }
