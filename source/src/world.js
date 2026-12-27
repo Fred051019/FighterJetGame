@@ -1,6 +1,7 @@
 // Everything that is drawn: sky, sea, terrain, clouds, aircraft, particles, tracers.
 import * as THREE from 'three';
 import * as A from './assets.js';
+import { PLA_GUNS, PLA_PLACES } from './plaguns.js';
 import { LOADS } from './sim.js';
 
 export const SUN = new THREE.Vector3(.55, .62, .56).normalize();
@@ -250,9 +251,12 @@ export class World {
   async ship(s) {
     await A.loadKit(); const g = new THREE.Group(), native = { DESTROYER: 155, FRIGATE: 134, SHANDONG: 305, SHIP901: 241, DDG51: 153.8, CG47: 172.8, LHA6: 257 }[s.key], whole = async o => { for (const p of await A.model(s.key)) o.add(new THREE.Mesh(p.geo, p.mat)); }; let far = null, near = null;
     if (s.key === 'SHANDONG' || s.key === 'FRIGATE') await whole(g); else if (s.key === 'SHIP901') { const m = A.kitMesh(s.key); m.castShadow = false; g.add(m); } else { const m = await A.farModel(s.key); g.add(far = new THREE.Mesh(m.geo, m.mat)); }
+    const guns = []; if (PLA_PLACES[s.key]) for (const [x, y, n, cx, cn] of PLA_PLACES[s.key].at) {
+      const k = PLA_PLACES[s.key].gun, turn = A.kitMesh(k), gun = A.kitMesh(k + 'GUN'); turn.position.set(x, y, -n); turn.rotation.y = Math.atan2(-cx, cn); gun.position.y = PLA_GUNS[k][0]; turn.add(gun); g.add(turn); guns.push({ turn, gun });
+    }
     g.scale.setScalar(s.len / native); this.scene.add(g); const fine = far && A.index.models[s.key].parts?.length;
-    return { g, update: (p, q) => {
-      g.position.copy(p); g.quaternion.copy(q); if (!fine) return; const close = p.distanceTo(this.cam.position) < 800;
+    return { g, guns, update: (p, q) => {
+      g.position.copy(p); g.quaternion.copy(q); for (const o of guns) o.turn.visible = p.distanceTo(this.cam.position) < 5000; if (!fine) return; const close = p.distanceTo(this.cam.position) < 800;
       if (close && !near) { near = new THREE.Group(); const o = near; whole(o).then(() => g.add(o)).catch(() => { near = null; }); } if (near) { near.visible = close; far.visible = !close || !near.children.length || !near.parent; }
     }, dispose: () => this.scene.remove(g) };
   }

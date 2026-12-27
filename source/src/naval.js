@@ -2,8 +2,9 @@
 import * as THREE from 'three';
 import * as A from './assets.js';
 import { V, clamp, rnd, pick } from './sim.js';
+import { PLA_GUNS } from './plaguns.js';
 
-const t = V(), t2 = V(), t3 = V(), ZERO = V(), UP = V(0, 1, 0);
+const qi = new THREE.Quaternion(), t = V(), t2 = V(), t3 = V(), ZERO = V(), UP = V(0, 1, 0);
 const RANGE = 1800, AIR = 1500, SPEED = 1100, LIFE = 1.5, TURN = 115 / 57.3, BURST = 1.05, PAUSE = .4, KILL = .07, KILL_MAX = .17, HURT = 5;
 // mount: right, up, forward, and the direction that is clear of the own ship
 const DECK = [[-22, 12.6, 144, -1, .7], [24.6, 14.4, 138, 1, .7], [-26, 15.4, -105, -1, -.7], [38.4, 14.6, -104, 1, -.7]];
@@ -18,12 +19,12 @@ export class CloseInGuns {
   constructor(world, ships = null, escorts = null) {
     this.world = world; this.ships = ships; this.g = new THREE.Group(); world.scene.add(this.g); this.rounds = []; const M = this.mounts = [];
     const add = (x, y, n, cx, cn, deck) => { const m = { pos: V(x, y, -n), eye: V(x, y + 2.45, -n), clear: V(cx, 0, -cn).normalize(), burst: 0, pause: 0, owed: 0, base: A.kitMesh(deck ? 'CIWSDECK' : 'CIWSBASE'), gun: A.kitMesh('CIWSGUN') }; m.aim = m.clear.clone(); m.base.position.copy(m.pos); if (deck && cx < 0) m.base.rotation.y = Math.PI; m.gun.position.copy(m.eye); this.g.add(m.base, m.gun); M.push(m); };
-    if (ships) { for (const s of ships) for (const d of s.c.guns) { add(...d, false); const m = M[M.length - 1]; m.of = s; m.at = m.pos.clone(); m.clear0 = m.clear.clone(); } return; }
+    if (ships) { for (const s of ships) s.c.guns.forEach(([x, y, n, cx, cn, gun, k], i) => { const m = { pos: V(x, y, -n), eye: V(), high: PLA_GUNS[gun][0] * k, clear: V(cx, 0, -cn).normalize(), burst: 0, pause: 0, owed: 0, no: i }; m.aim = m.clear.clone(); M.push(m); m.of = s; m.at = m.pos.clone(); m.clear0 = m.clear.clone(); }); return; }     // these guns are part of the ship's picture (world.js ship)
     for (const d of DECK) add(...d, true); if (escorts) for (const s of escorts) for (const d of s.guns) { add(...d, false); const m = M[M.length - 1]; m.of = s; m.at = m.pos.clone(); m.clear0 = m.clear.clone(); } else for (const s of ESCORTS) for (const [x, y, n, ...way] of s.guns) add(s.at[0] + x, y, s.at[1] + n, ...way, false);
   }
   dispose() { this.world.scene.remove(this.g); }
   // mounts that ride on moving ships
-  follow() { this.mounts = this.mounts.filter(m => { if (!m.of || m.of.hp > 0) return true; m.base.visible = m.gun.visible = false; return false; }); for (const m of this.mounts) if (m.of) { m.pos.copy(m.at).applyQuaternion(m.of.q).add(m.of.pos); m.eye.copy(m.pos); m.eye.y += 2.45; m.clear.copy(m.clear0).applyQuaternion(m.of.q); m.base.position.copy(m.pos); m.base.quaternion.copy(m.of.q); m.gun.position.copy(m.eye); } }
+  follow() { this.mounts = this.mounts.filter(m => { if (!m.of || m.of.hp > 0) return true; if (m.base) m.base.visible = m.gun.visible = false; return false; }); for (const m of this.mounts) if (m.of) { m.pos.copy(m.at).applyQuaternion(m.of.q).add(m.of.pos); m.eye.copy(m.pos); m.eye.y += m.high || 2.45; m.clear.copy(m.clear0).applyQuaternion(m.of.q); if (m.base) m.base.position.copy(m.pos), m.base.quaternion.copy(m.of.q), m.gun.position.copy(m.eye); } }
   firingAt(L) { return this.mounts.some(m => m.firing && L.includes(m.T)); }
   // returns the missiles shot down in this step
   update(dt, missiles, bombs, aircraft, sound) {
@@ -43,7 +44,7 @@ export class CloseInGuns {
   _turn(m, w, dt) { const a = Math.acos(clamp(m.aim.dot(w), -1, 1)), s = TURN * dt; if (a <= s) { m.aim.copy(w); return 0; } const e = t3.copy(w).addScaledVector(m.aim, -m.aim.dot(w)); if (e.length() < 1e-4) e.copy(m.clear); m.aim.multiplyScalar(Math.cos(s)).addScaledVector(e.normalize(), Math.sin(s)).normalize(); return a - s; }
   draw(dt) {
     const W = this.world, c = W.cam.position; for (const m of this.mounts) {
-      const near = m.pos.distanceTo(c) < 7000; m.base.visible = m.gun.visible = near; if (near) { m.gun.rotation.set(Math.asin(clamp(m.aim.y, -1, 1)), Math.atan2(-m.aim.x, -m.aim.z), 0, 'YXZ'); }
+      const near = m.pos.distanceTo(c) < 7000; if (!m.base) { const s = near && this.craft?.(m.of)?.guns?.[m.no]; if (s) { t.copy(m.aim).applyQuaternion(qi.copy(m.of.q).invert()); s.turn.rotation.y = Math.atan2(-t.x, -t.z); s.gun.rotation.x = Math.asin(clamp(t.y, -1, 1)); } } else m.base.visible = m.gun.visible = near; if (near && m.base) { m.gun.rotation.set(Math.asin(clamp(m.aim.y, -1, 1)), Math.atan2(-m.aim.x, -m.aim.z), 0, 'YXZ'); }
       if (!m.firing) continue; const f = .6 + Math.random() * .8; t.copy(m.eye).addScaledVector(m.aim, 2.3); W.glow(t, 1.1 * f, 7, 3.8, 1.2, 2.4); if (near && Math.random() < dt * 18) W.puff(t, t2.copy(m.aim).multiplyScalar(16), 2, [.62, .61, .6], .22, .5, 3.4, 0, 2);
     }
     for (const r of this.rounds) W.glow(r.p, .17, 3.4, 1.6, .4, 1.25, t.copy(r.p).addScaledVector(r.v, -.018));

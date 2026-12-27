@@ -203,6 +203,9 @@ index["racks"]["F35SEA"] = {j: [[float(q) for q in s.pos] for s in layout("F35",
 index["racks"]["F35SEAD"] = index["racks"]["F35SEA"]
 KIT = [f"BAY:{k}:{b['name']}" for k in index["bays"] for b in index["bays"][k]] + "LOADER LARM LTABLE TRAILER TRUCK HOOK JBD AIM120 AIM9 AGM84 GLIDEWING CIWSBASE CIWSDECK CIWSGUN AGM88 PL15 PL10 ALQ99 ALQ218 TANK480 SHIPSAM SHIP901 J15GEAR J31GEAR".split() + [f"CREW:{c}:{p}" for c, ps in
     {"red": "stand work", "olive": "stand work", "brown": "stand work", "green": "kneel", "yellow": "stand up up2 wave point"}.items() for p in ps.split()]
+def coloured(key):
+    """A model without pictures."""
+    f = np.load(f"assets/gpu/{key}.npz"); v = f["v"]; P, N, I = flip(v["p"], v["n"][:, :3] / 127.0, f["i"]); return dict(name=key), P, N, None, v["c"][:, :3], I
 def painted(key):
     """A textured model with its picture sampled at the corners, so that it can use the plain kit material."""
     f = np.load(f"assets/gpu/{key}.npz"); v, a, n, t = f["v"], *[int(q) for q in f["s"][0][1:4]]; P, N, I = flip(v["p"], v["n"][:, :3] / 127.0, f["i"][a:a + n])
@@ -210,7 +213,7 @@ def painted(key):
     C = im[np.minimum((u[:, 1] * im.shape[0]).astype(int), im.shape[0] - 1), np.minimum((u[:, 0] * 256).astype(int), 255)]; return dict(name=key), P, N, None, C, I
 
 
-index["kit"] = pack("kit", [(dict(name=k), *m[1:]) for k in KIT for m in built("P:" + k)] + [painted("AGM154")])
+index["kit"] = pack("kit", [(dict(name=k), *m[1:]) for k in KIT for m in built("P:" + k)] + [painted("AGM154")] + [coloured(k) for k in ("T1130", "T1130GUN", "T730", "T730GUN")])
 
 import scenery
 from terrain import terrain_height_surface

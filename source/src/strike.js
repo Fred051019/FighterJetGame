@@ -4,6 +4,7 @@ import * as A from './assets.js';
 import { V, clamp, rnd, pick, Body, Jet, Pilot, LOADS, ARM, asmRange, carry, JETS, RED } from './sim.js';
 import { ShipRadar, signature } from './shipradar.js';
 import { CloseInGuns } from './naval.js';
+import { plaGuns } from './plaguns.js';
 import { Hawkeye, catapult } from './opening.js';
 import { Controller } from './awacs.js';
 import { Raid } from './raid.js';
@@ -30,11 +31,11 @@ export const burn = (reach, j) => j <= 0 || reach <= 0 ? reach : (1 / reach ** 4
 // ---------------------------------------------------------------- the fleet
 // model, length, hull k (1 = 155 m), health, radar and missile range against an F/A-18E, missiles guided at once, stock, close-in guns: right, up, ahead, clear direction
 const CLASSES = {
-  CV17: { name: '山東艦', model: 'SHANDONG', len: 305, deck: 18, hp: 1050, radar: 52000, sam: 9000, rails: 1, stock: 30, guns: [[-29, 12, 96, -1, .5], [26, 12, 100, 1, .5], [-24, 12, -120, -1, -.6], [22, 12, -118, 1, -.6]] },
-  T055: { name: '055', model: 'DESTROYER', len: 180, deck: 9.5, hp: 330, radar: 62000, sam: 45000, rails: 3, stock: 48, guns: [[0, 13.8, 34, 0, 1], [0, 13.7, -59, 0, -1]] },
-  T052D: { name: '052D', model: 'DESTROYER', len: 157, deck: 8.5, hp: 260, radar: 54000, sam: 38000, rails: 2, stock: 32, guns: [[0, 11.9, 29.5, 0, 1], [0, 11.8, -51, 0, -1]] },
-  T054A: { name: '054A', model: 'FRIGATE', len: 134, deck: 7.5, hp: 210, radar: 40000, sam: 22000, rails: 1, stock: 24, guns: [[0, 10.3, 25.5, 0, 1], [0, 10.2, -44, 0, -1]] },
-  T901: { name: '901 補給艦', model: 'SHIP901', len: 241, deck: 14, hp: 420, radar: 0, sam: 0, rails: 0, stock: 0, guns: [[0, 18.85, 90, 0, 1], [0, 25.7, -76.5, 0, -1]] },
+  CV17: { name: '山東艦', model: 'SHANDONG', len: 305, deck: 18, hp: 1050, radar: 52000, sam: 9000, rails: 1, stock: 30, guns: plaGuns('SHANDONG', 305) },
+  T055: { name: '055', model: 'DESTROYER', len: 180, deck: 9.5, hp: 330, radar: 62000, sam: 45000, rails: 3, stock: 48, guns: plaGuns('DESTROYER', 180) },
+  T052D: { name: '052D', model: 'DESTROYER', len: 157, deck: 8.5, hp: 260, radar: 54000, sam: 38000, rails: 2, stock: 32, guns: plaGuns('DESTROYER', 157) },
+  T054A: { name: '054A', model: 'FRIGATE', len: 134, deck: 7.5, hp: 210, radar: 40000, sam: 22000, rails: 1, stock: 24, guns: plaGuns('FRIGATE', 134) },
+  T901: { name: '901 補給艦', model: 'SHIP901', len: 241, deck: 14, hp: 420, radar: 0, sam: 0, rails: 0, stock: 0, guns: plaGuns('SHIP901', 241) },
 };
 const FORMATION = [['CV17', 0, 0], ['T055', 250, 2500], ['T052D', -2500, 900], ['T052D', 2650, 700], ['T054A', -1900, -2100], ['T054A', 2050, -2300], ['T901', 350, -1650]];
 const DISTANCE = 88000, KNOTS = 30, AGAINST = { ASM: [9500, .33], JSOW: [13000, .33], HARM: [13000, .26] }, JAMMED_PK = .45, IN_THE_AIR = 4, ON_DECK = 5;
@@ -193,7 +194,7 @@ export class Strike {
     this.jammer = new Jammer(); this.order = 'ATTACK'; this.clock = 0; this.harmAt = null; this.waited = 0; this.log = []; this.think = 0; this.sams = []; this.shipT = null; this.kills = this.lost = this.sunk = this.flightKills = 0; this.launchIn = 0; this.onDeck = ON_DECK + IN_THE_AIR; this.phase = 'INBOUND'; this.nextLaunch = 2; this.wonAt = null; this.stats = { shot: 0, stopped: 0, guns: 0, fired: 0, hit: 0 };
     const a = rnd(-.42, .42), out = this.outward = V(Math.sin(a), 0, -Math.cos(a)), right = V(-out.z, 0, out.x), c = a + Math.PI + rnd(-.12, .12); this.guide = V().copy(G.base).setY(0).addScaledVector(out, DISTANCE); this.course = V(Math.sin(c), 0, -Math.cos(c));
     const n = {}; this.ships = FORMATION.map(([k, x, z]) => { n[k] = (n[k] || 0) + 1; const s = new Ship(k, FORMATION.filter(q => q[0] === k).length > 1 ? n[k] : 0); s.at = [x, z]; s.face(this.course); return s; }); this.place(0); G.ships = [...this.ships];
-    this.guns = new CloseInGuns(G.world, this.ships); this.guns.wear = (x, d) => { if (x !== G.player || !G.playerSafe) G.hurt(x, d, 'CIWS'); }; this.guns.follow();
+    this.guns = new CloseInGuns(G.world, this.ships); this.guns.craft = s => G.crafts.get(s); this.guns.wear = (x, d) => { if (x !== G.player || !G.playerSafe) G.hurt(x, d, 'CIWS'); }; this.guns.follow();
     this.wings = []; for (const role of ['SEAD', 'SEA']) {
       const kinds = [...FLIGHTS[role][1]], mine = role === this.role; if (mine) kinds.splice(kinds.findIndex(k => k[0] === G.key && k[1] === G.role), 1);
       kinds.forEach(([k, task], i) => { const w = new Wing(k, role, i + (mine ? 2 : 1), G.base, out, task); w.state = 'WAIT'; this.wings.push(w); }); }
