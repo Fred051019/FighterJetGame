@@ -9,7 +9,7 @@ import { smooth } from './trip.js';
 const HUB = [3.306, .954, 2.719], DOME = [0, 3.432, -2.826], WHEEL = 2.26, AHEAD = 9000, R = 4000, HIGH = 7600, SPEED = 150;
 const turn = (q, chi, pitch = 0, bank = 0) => q.setFromEuler(new THREE.Euler(pitch, -chi, -bank, 'YXZ')), at = (o, x, y, z, out = V()) => { const c = Math.cos(o.chi), s = Math.sin(o.chi); return out.set(o.x + x * c + z * s, o.y + y, -(o.n - x * s + z * c)); };
 // waist catapult 3 and bow catapult 2 of the carrier: start and end of the track, [right, ahead]
-export const CATS = { 3: [[-30.1, 4], [-36.7, 92]], 2: [[-12.1, 95], [-14.8, 198]] };
+export const CATS = { 3: [[-23, 10], [-31.5, 108]], 2: [[-5, 102], [-7, 203]] };
 export function catapult(n, y) { const [a, b] = CATS[n]; return { x: a[0], n: a[1], y, chi: Math.atan2(b[0] - a[0], b[1] - a[1]), len: Math.hypot(b[0] - a[0], b[1] - a[1]) }; }
 
 export class Hawkeye {

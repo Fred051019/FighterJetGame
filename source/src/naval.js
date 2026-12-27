@@ -6,14 +6,20 @@ import { V, clamp, rnd, pick } from './sim.js';
 const t = V(), t2 = V(), t3 = V(), ZERO = V(), UP = V(0, 1, 0);
 const RANGE = 1800, AIR = 1500, SPEED = 1100, LIFE = 1.5, TURN = 115 / 57.3, BURST = 1.05, PAUSE = .4, KILL = .07, KILL_MAX = .17, HURT = 5;
 // mount: right, up, forward, and the direction that is clear of the own ship
-const DECK = [[-36.4, 14.6, 142, -1, .7], [17.4, 14.6, 136, 1, .7], [-36, 14.6, -112, -1, -.7], [20.2, 14.6, -92, 1, -.7]], ESCORTS = [[950, -650, 1], [-1250, 1150, 134 / 155]], AFT = [[0, 11.9, 29.5, 0, 1], [0, 11.8, -51, 0, -1]];
+const DECK = [[-22, 12.6, 144, -1, .7], [24.6, 14.4, 138, 1, .7], [-26, 15.4, -105, -1, -.7], [38.4, 14.6, -104, 1, -.7]];
+// our escorts: place from the carrier (right, ahead), length, half beam, deck height, health, gun mounts
+export const ESCORTS = [
+  { key: 'DDG51', name: '驅逐艦', full: '柏克級驅逐艦', at: [950, -650], len: 153.8, beam: 9.6, deck: 8.5, hp: 260, guns: [[0, 11.96, 30.8, 0, 1], [0, 11.16, -30.3, 0, -1]] },
+  { key: 'CG47', name: '巡洋艦', full: '提康德羅加級巡洋艦', at: [-1250, 1150], len: 172.8, beam: 8.4, deck: 9.5, hp: 290, guns: [[5.1, 16.92, 5.1, 1, 0], [-5.1, 16.92, 5.1, -1, 0]] },
+  { key: 'LHA6', name: '兩棲突擊艦', full: '美利堅號兩棲突擊艦', at: [-1700, -500], len: 257, beam: 15, deck: 19, hp: 340, guns: [] },
+];
 
 export class CloseInGuns {
   constructor(world, ships = null, escorts = null) {
     this.world = world; this.ships = ships; this.g = new THREE.Group(); world.scene.add(this.g); this.rounds = []; const M = this.mounts = [];
     const add = (x, y, n, cx, cn, deck) => { const m = { pos: V(x, y, -n), eye: V(x, y + 2.45, -n), clear: V(cx, 0, -cn).normalize(), burst: 0, pause: 0, owed: 0, base: A.kitMesh(deck ? 'CIWSDECK' : 'CIWSBASE'), gun: A.kitMesh('CIWSGUN') }; m.aim = m.clear.clone(); m.base.position.copy(m.pos); if (deck && cx < 0) m.base.rotation.y = Math.PI; m.gun.position.copy(m.eye); this.g.add(m.base, m.gun); M.push(m); };
     if (ships) { for (const s of ships) for (const d of s.c.guns) { add(...d, false); const m = M[M.length - 1]; m.of = s; m.at = m.pos.clone(); m.clear0 = m.clear.clone(); } return; }
-    for (const d of DECK) add(...d, true); if (escorts) for (const s of escorts) for (const d of AFT) { add(d[0] * s.k, d[1] * s.k, d[2] * s.k, d[3], d[4], false); const m = M[M.length - 1]; m.of = s; m.at = m.pos.clone(); m.clear0 = m.clear.clone(); } else for (const [x, n, k] of ESCORTS) for (const d of AFT) add(x + d[0] * k, d[1] * k, n + d[2] * k, d[3], d[4], false);
+    for (const d of DECK) add(...d, true); if (escorts) for (const s of escorts) for (const d of s.guns) { add(...d, false); const m = M[M.length - 1]; m.of = s; m.at = m.pos.clone(); m.clear0 = m.clear.clone(); } else for (const s of ESCORTS) for (const [x, y, n, ...way] of s.guns) add(s.at[0] + x, y, s.at[1] + n, ...way, false);
   }
   dispose() { this.world.scene.remove(this.g); }
   // mounts that ride on moving ships

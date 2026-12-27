@@ -1,10 +1,8 @@
 // J-15s that attack our own ships in the fleet strike. Same rules as the PC version's red_raid.py.
 import { V, Body, clamp, rnd } from './sim.js';
-import { CloseInGuns } from './naval.js';
+import { CloseInGuns, ESCORTS } from './naval.js';
 
 const FIRST = [6, 14], GAP = [95, 130], RAIDS = 4, FIRE = 58000, DAMAGE = 45;      // seconds, attacks, metres from our carrier
-// place from the carrier (right, ahead), length, health, name
-const ESCORTS = [[950, -650, 155, 260, '驅逐艦'], [-1250, 1150, 134, 200, '巡防艦']];
 export const cruise = m => Object.assign(m, { top: 430, life: 240, range: 80000, dmg: DAMAGE, name: '鷹擊-83', mesh: 'ASM' });
 
 export class OwnShip extends Body {
@@ -13,7 +11,7 @@ export class OwnShip extends Body {
 
 export class Raid {
   constructor(S) {
-    this.S = S; const o = S.outward, chi = Math.atan2(o.x, -o.z) + 1.257; this.escorts = ESCORTS.map(([x, n, len, hp, name]) => new OwnShip('DESTROYER', x, n, chi, len, hp, name));      // the escorts show the enemy their side
+    this.S = S; const o = S.outward, chi = Math.atan2(o.x, -o.z) + 1.257; this.escorts = ESCORTS.map(e => Object.assign(new OwnShip(e.key, ...e.at, chi, e.len, e.hp, e.name), { beam: e.beam, deck: e.deck, guns: e.guns, full: e.full }));      // the escorts show the enemy their side
     this.carrier = new OwnShip('CARRIER', 0, 0, 0, 320, 360, '我方航母'); this.carrier.beam = 19; this.carrier.deck = 17; this.guns = new CloseInGuns(S.G.world, null, this.escorts); this.guns.wear = (x, d) => S.G.hurt(x, d, 'CIWS'); this.guns.follow(); this.next = null; this.left = RAIDS; this.live = []; this.hits = 0;
   }
   dispose() { this.guns.dispose(); }

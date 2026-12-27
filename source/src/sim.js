@@ -21,7 +21,9 @@ export const JETS = {
 Object.assign(JETS, {
   EA18G: { ...JETS.F18, name: 'EA-18G 咆哮者', role: '電子作戰', sig: 1, srm: 0, lrm: 2, gun: 0, roll: .86, cd0: .0285, mass: 23900 },
   J15: { name: '殲-15 飛鯊', role: '敵方艦載機', radar: 55000, sig: 1.1, srm: 4, lrm: 8, asm: 0, man: .92, pitch: .94, roll: .92, yaw: .92, g: 8, mass: 25500, wing: 67.84, dry: 150000, wet: 245000, lift: 1.08, cd0: .021, wave: .8, ind: 1.02, lim: 28, crit: 32, mach: 2.2, vmax: .95, ab: 13, abr: 12, vref: 148, vrot: 155 },
+  J31: { name: '殲-31 鶻鷹', role: '敵方匿蹤艦載機', radar: 62000, sig: .55, srm: 2, lrm: 6, asm: 0, man: .96, pitch: .96, roll: 1, yaw: .94, g: 8, mass: 21500, wing: 50, dry: 114000, wet: 180000, lift: 1.02, cd0: .0165, wave: .85, ind: 1.05, lim: 28, crit: 32, mach: 1.8, vmax: .92, ab: 13, abr: 12, vref: 148, vrot: 155 },
 });
+export const RED = { J15: '殲-15', J31: '殲-31' };      // the Shandong's fighters
 export const BOMBERS = {
   B52: { name: 'B-52', speed: 310, hp: 220, range: 5200, bombs: 4, sig: 1.35, alt: [4200, 6100], dmg: 32, cm: 8 },
   B1: { name: 'B-1B', speed: 455, hp: 165, range: 4700, bombs: 3, sig: 1.05, alt: [2700, 4700], dmg: 38, cm: 6 },
@@ -207,7 +209,7 @@ export class Pilot {
     const sig = P.sig * stealth(P) * (P.ab ? 1.18 : 1), ir = d < 4200 && front > .86, rad = d < Math.min(this.sight || 1e9, 13500 * Math.min(1.1, .55 + sig * .5)) && front > .8; this.locking = false;
     if (seen && (ir || rad) && this.state === 'ATTACK') {
       this.lockT += dt * (this.dull || 1); this.locking = true;
-      if (this.lockT > (ir ? 2 : 3.6) && (!me || G.shotGap <= 0) && this.wait <= 0) { const k = ir && j.n.srm > 0 ? 'srm' : rad && d > 2500 && j.n.lrm > 0 ? 'lrm' : null; if (k) { j.n[k]--; this.wait = rnd(9, 15); this.lockT = 0; if (me) G.shotGap = G.gap; const m = G.fire(j, k.toUpperCase(), P, false); if (this.blue) m.friend = true; else if (j.key === 'J15') m.mesh = k === 'srm' ? 'PL10' : 'PL15'; } }
+      if (this.lockT > (ir ? 2 : 3.6) && (!me || G.shotGap <= 0) && this.wait <= 0) { const k = ir && j.n.srm > 0 ? 'srm' : rad && d > 2500 && j.n.lrm > 0 ? 'lrm' : null; if (k) { j.n[k]--; this.wait = rnd(9, 15); this.lockT = 0; if (me) G.shotGap = G.gap; const m = G.fire(j, k.toUpperCase(), P, false); if (this.blue) m.friend = true; else if (RED[j.key]) m.mesh = k === 'srm' ? 'PL10' : 'PL15'; } }
     } else this.lockT = Math.max(0, this.lockT - dt * 2);
     if (seen && d < 1100 && front > .95 && !(this.blue && !j.n.gun) && this.state === 'ATTACK') {      // one-second bursts at the lead point
       this.trig = (this.trig ?? 0) + dt; this.burst -= dt; if (this.trig > 3.4) this.trig = 0;

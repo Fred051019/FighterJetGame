@@ -67,7 +67,7 @@ export class Hud {
   // fleet strike: score of both sides, then the last radio calls below the radar
   _flights(g, X, y, s) {
     const S = g.strike, c = this.x, cv = S.ships[0], f = cv.hp / cv.maxHp, [up, all] = S.radars(), W = '#e6f4ee', n = r => S.wings.filter(w => w.role === r && w.alive).length + (S.role === r && !g.dead ? 1 : 0); this.text('山東艦', X, y, 11, W, 'left'); c.fillStyle = 'rgba(6,20,26,.5)'; c.fillRect(X + 58, y - 3, 62, 6); c.fillStyle = R; c.fillRect(X + 58, y - 3, 62 * clamp(f, 0, 1), 6);
-    this.text(`敵艦 ${S.alive.length}/7　雷達 ${up}/${all}　殲-15 ${g.jets.length}`, X, y + 16, 11, W, 'left'); this.text(`壓制 ${n('SEAD')}/5　反艦 ${n('SEA')}/5　隊友${!S.engaged ? '編隊中' : S.order === 'HOLD' ? '待命' : '攻擊'}`, X, y + 32, 11, B, 'left');
+    this.text(`敵艦 ${S.alive.length}/7　雷達 ${up}/${all}　敵機 ${g.jets.length}`, X, y + 16, 11, W, 'left'); this.text(`壓制 ${n('SEAD')}/5　反艦 ${n('SEA')}/5　隊友${!S.engaged ? '編隊中' : S.order === 'HOLD' ? '待命' : '攻擊'}`, X, y + 32, 11, B, 'left');
     if (g.trip.computer) return; let Y = s.t + 10 + 2 * Math.min(44, this.h * .115) + 18; Y = Math.max(Y, y + 52); for (const [t, q] of S.log.slice().reverse()) if (S.clock - t < 7) { this.text(q, s.l + 14, Y, 11, 'rgba(214,232,240,.9)', 'left', 400); Y += 15; }
   }
   // names and state of ships and wingmen where they are in the picture

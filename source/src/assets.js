@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 
 const ROOT = new URL('assets/', document.baseURI).href;
-const VER = '?v=10';        // raise with every release (also in index.html) so browsers never mix old and new files
+const VER = '?v=11';        // raise with every release (also in index.html) so browsers never mix old and new files
 export let index = null;
 export const body = k => k === 'EA18G' ? 'F18' : k;      // the Growler shares the Super Hornet's airframe
 
@@ -48,7 +48,7 @@ function geometry(buf, m) {
   return g;
 }
 
-const LOOK = { F22: [.35, .5, .75], F18: [.1, .55, 1], B52: [0, .62, .9], B1: [0, .58, .8], B2: [0, .5, .55], CARRIER: [0, .85, .95], SHANDONG: [0, .8, .95], FRIGATE: [0, .75, .95], J15: [.05, .6, .95], E2D: [0, .6, .95], E2DDOME: [0, .6, .95], E2DPROP: [0, .6, .95], E2DGEAR: [0, .7, .95] };
+const LOOK = { F22: [.35, .5, .75], F18: [.1, .55, 1], B52: [0, .62, .9], B1: [0, .58, .8], B2: [0, .5, .55], CARRIER: [0, .85, .95], SHANDONG: [0, .8, .95], FRIGATE: [0, .75, .95], J15: [.05, .6, .95], E2D: [0, .6, .95], E2DDOME: [0, .6, .95], E2DPROP: [0, .6, .95], E2DGEAR: [0, .7, .95], DDG51: [0, .7, .95], CG47: [0, .75, .62], LHA6: [0, .75, 1], J31: [.05, .6, .95] };
 
 export async function model(key) {
   key = body(key);

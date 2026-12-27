@@ -75,14 +75,12 @@ def built(key, at=(0, 0, 0), uv=False):
 from control_surfaces import NAMES as SURF
 from gpu.world import LEGS
 LANDS = ("F22", "F16", "F15", "F35", "F18")
-PAINT = {"CARRIER": 2048, "SHANDONG": 2048, "J15": 1024, "FRIGATE": 1024, "E2D": 1024, "E2DDOME": 512, "E2DPROP": 256, "E2DGEAR": 512}      # models that keep only their paint, and its size
+PAINT = {"CARRIER": 2048, "SHANDONG": 2048, "J15": 1024, "FRIGATE": 1024, "E2D": 1024, "E2DDOME": 512, "E2DPROP": 256, "E2DGEAR": 512, "DDG51": 1024, "CG47": 1024, "J31": 1024}      # models that keep only their paint, and its size
 zt = zipfile.ZipFile("assets/gpu/textures.zip")
-for key in ["F22", "F16", "F15", "F35", "F18", "B52", "B1", "B2", "CARRIER", "SHANDONG", "J15", "FRIGATE", "E2D", "E2DDOME", "E2DPROP", "E2DGEAR"]:
+for key in ["F22", "F16", "F15", "F35", "F18", "B52", "B1", "B2", "CARRIER", "SHANDONG", "J15", "FRIGATE", "E2D", "E2DDOME", "E2DPROP", "E2DGEAR", "DDG51", "CG47", "J31"]:
     f = np.load(f"assets/gpu/{key}.npz"); v, idx, subs = f["v"], f["i"], f["s"]
     out, texs = [], {}
     P0, N0 = v["p"].astype(float), v["n"][:, :3] / 127.0
-    if key == "CARRIER":
-        import scenery; P0 = scenery.clear_lane(P0)
     S = subs.tolist(); tris = lambda k: {i: idx[q[1]:q[1] + q[2]].reshape(-1, 3) for i, q in enumerate(S) if q[0] == k}
     wheels, hinges, G = {}, [], None
     if key in gear.DOORS:       # legs, doors and wells are already sorted by the PC project's tools/build_gear.py
@@ -96,6 +94,7 @@ for key in ["F22", "F16", "F15", "F35", "F18", "B52", "B1", "B2", "CARRIER", "SH
         P0, N0 = v["p"].astype(float), v["n"][:, :3] / 127.0
     for si, (kind, a, n, t0, t1, t2) in enumerate(S):
         if key == "F18" and kind == 1 or key == "J15" and kind == 5: continue
+        if not n: continue
         I = idx[a:a + n]
         if key in PAINT: t1 = -1
         if key in PAINT and key not in ("CARRIER", "SHANDONG"): t2 = -1        # paint only
@@ -147,7 +146,9 @@ def simplified(key, faces, z_scale=None):
     from scipy.spatial import cKDTree
     face = lambda T: (lambda n: n / np.maximum(1e-9, np.linalg.norm(n, axis=1))[:, None])(np.cross(T[:, 1] - T[:, 0], T[:, 2] - T[:, 0]))
     size = np.ptp(q, axis=0).max() * .03; red = (C[:, 0] > 1.6 * C[:, 1]) & (C[:, 0] > 60) if key == "DESTROYER" else np.zeros(len(C), bool); Vs, Fs, Cs, base = [], [], [], 0      # the red bottom by itself keeps the waterline straight
-    for part in (red, ~red):
+    parts_ = (red, ~red)
+    if key == "LHA6": tone = np.unique(C, axis=0, return_inverse=True)[1].ravel(); parts_ = [tone == q for q in range(tone.max() + 1)]      # every paint by itself, or the few big plates take each other's colour
+    for part in parts_:
         if not part.any(): continue
         u, inv = np.unique(F[part], return_inverse=True); a, b = fast_simplification.simplify(q[u].astype(np.float32), inv.reshape(-1, 3).astype(np.int32), target_reduction=max(0., 1 - faces / len(F)), agg=4); T = a[b].astype(float)
         _, i = cKDTree(np.c_[src[part].mean(1), face(src[part]) * size]).query(np.c_[T.mean(1), face(T) * size], k=1 if key == "DESTROYER" else [1, 2, 3, 4, 5]); Cs.append(C[part][i].reshape(len(b), -1, 3).mean(1)); Vs.append(a); Fs.append(b + base); base += len(a)      # colour: the nearest old triangles that face the same way
@@ -155,8 +156,11 @@ def simplified(key, faces, z_scale=None):
     print(key, len(F), "->", len(F2)); return V2.astype(float), F2, C
 
 
-for key, n in {"J15": 6500, "DESTROYER": 15000}.items():
-    P, N, C, I = flat(*simplified(key, n)); index["models"].setdefault(key, {})["far"] = pack(key + "_far", [({}, P, N, None, C, I)])
+TONE = {"CG47": .62, "LHA6": .75}       # how bright the PC version draws the paint
+for key, n in {"J15": 6500, "DESTROYER": 15000, "DDG51": 9000, "CG47": 9000, "LHA6": 9000, "J31": 4500}.items():
+    P, N, C, I = flat(*simplified(key, n)); C = (C * TONE.get(key, 1) ** (1 / 2.2)).astype(np.uint8); index["models"].setdefault(key, {})["far"] = pack(key + "_far", [({}, P, N, None, C, I)])
+f = np.load("assets/gpu/LHA6.npz"); v = f["v"]; P, N, I = flip(v["p"].astype(float), v["n"][:, :3] / 127.0, f["i"]); C = (v["c"][:, :3] * TONE["LHA6"] ** (1 / 2.2)).astype(np.uint8)
+index["models"]["LHA6"]["parts"] = pack("LHA6", [(dict(kind=0, leg=None, t0=-1, t1=-1, t2=-1), P, N, None, C, I)])     # no pictures, only colours: one piece
 
 
 class Thing: pass
@@ -197,7 +201,7 @@ index["wells"] = {"F18": openings(LAYOUT["F18"]["wells"])}
 index["racks"] = {k: {j: [[float(q) for q in s.pos] for s in LAYOUT[k][i] if s.bay] for i, j in (("SRM5", "SRM"), ("LRM15", "LRM"))} for k in ("F22", "F35")}
 index["racks"]["F35SEA"] = {j: [[float(q) for q in s.pos] for s in layout("F35", "SEA")[i]] for i, j in (("LRM15", "LRM"), ("AGM154", "ASM"))}
 index["racks"]["F35SEAD"] = index["racks"]["F35SEA"]
-KIT = [f"BAY:{k}:{b['name']}" for k in index["bays"] for b in index["bays"][k]] + "LOADER LARM LTABLE TRAILER TRUCK HOOK JBD AIM120 AIM9 AGM84 GLIDEWING CIWSBASE CIWSDECK CIWSGUN AGM88 PL15 PL10 ALQ99 ALQ218 TANK480 SHIPSAM SHIP901 J15GEAR".split() + [f"CREW:{c}:{p}" for c, ps in
+KIT = [f"BAY:{k}:{b['name']}" for k in index["bays"] for b in index["bays"][k]] + "LOADER LARM LTABLE TRAILER TRUCK HOOK JBD AIM120 AIM9 AGM84 GLIDEWING CIWSBASE CIWSDECK CIWSGUN AGM88 PL15 PL10 ALQ99 ALQ218 TANK480 SHIPSAM SHIP901 J15GEAR J31GEAR".split() + [f"CREW:{c}:{p}" for c, ps in
     {"red": "stand work", "olive": "stand work", "brown": "stand work", "green": "kneel", "yellow": "stand up up2 wave point"}.items() for p in ps.split()]
 def painted(key):
     """A textured model with its picture sampled at the corners, so that it can use the plain kit material."""
@@ -224,7 +228,7 @@ def lights(L):
 
 
 index["lights"] = {"airbase": lights(L)}
-sb, L = scenery.build_carrier(g)[:2]; first = sb.gpu_skip[0]; batch("deck", sb, [first] + [s for s, m in zip(sb.gpu_skip, sb.gpu_models) if m[0] in ("DESTROYER", "FRIGATE")]); index["lights"]["deck"] = lights(L)      # the escorts are drawn one by one: they can burn and sink
+sb, L = scenery.build_carrier(g)[:2]; first = sb.gpu_skip[0]; batch("deck", sb, [first] + [s for s, m in zip(sb.gpu_skip, sb.gpu_models) if m[0] in ("DDG51", "CG47", "LHA6")]); index["lights"]["deck"] = lights(L)      # the escorts are drawn one by one: they can burn and sink
 index["lane"] = dict(angle=scenery.LANE_ANGLE, origin=list(scenery.LANE_ORIGIN), deck=scenery.DECK_Y, cat=[list(p) for p in scenery.CATAPULT1], outline=[list(p) for p in scenery.DECK_OUTLINE])
 
 # terrain: 48 m grid, delta coded, two byte planes; the same periodic 49 km map as on the PC

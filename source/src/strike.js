@@ -1,7 +1,7 @@
 // Fleet Strike: two flights of five attack an enemy carrier group. Same rules as the PC version's strike_main.py, fleet.py, flights.py and jamming.py.
 import * as THREE from 'three';
 import * as A from './assets.js';
-import { V, clamp, rnd, pick, Body, Jet, Pilot, LOADS, ARM, asmRange, carry } from './sim.js';
+import { V, clamp, rnd, pick, Body, Jet, Pilot, LOADS, ARM, asmRange, carry, JETS, RED } from './sim.js';
 import { ShipRadar, signature } from './shipradar.js';
 import { CloseInGuns } from './naval.js';
 import { Hawkeye, catapult } from './opening.js';
@@ -34,7 +34,7 @@ const CLASSES = {
   T055: { name: '055', model: 'DESTROYER', len: 180, deck: 9.5, hp: 330, radar: 62000, sam: 45000, rails: 3, stock: 48, guns: [[0, 13.8, 34, 0, 1], [0, 13.7, -59, 0, -1]] },
   T052D: { name: '052D', model: 'DESTROYER', len: 157, deck: 8.5, hp: 260, radar: 54000, sam: 38000, rails: 2, stock: 32, guns: [[0, 11.9, 29.5, 0, 1], [0, 11.8, -51, 0, -1]] },
   T054A: { name: '054A', model: 'FRIGATE', len: 134, deck: 7.5, hp: 210, radar: 40000, sam: 22000, rails: 1, stock: 24, guns: [[0, 10.3, 25.5, 0, 1], [0, 10.2, -44, 0, -1]] },
-  T901: { name: '901 補給艦', model: 'SHIP901', len: 241, deck: 14, hp: 420, radar: 0, sam: 0, rails: 0, stock: 0, guns: [[-8, 24, 96, -.4, 1], [8, 24, -92, .4, -1]] },
+  T901: { name: '901 補給艦', model: 'SHIP901', len: 241, deck: 14, hp: 420, radar: 0, sam: 0, rails: 0, stock: 0, guns: [[0, 18.85, 90, 0, 1], [0, 25.7, -76.5, 0, -1]] },
 };
 const FORMATION = [['CV17', 0, 0], ['T055', 250, 2500], ['T052D', -2500, 900], ['T052D', 2650, 700], ['T054A', -1900, -2100], ['T054A', 2050, -2300], ['T901', 350, -1650]];
 const DISTANCE = 88000, KNOTS = 30, AGAINST = { ASM: [9500, .33], JSOW: [13000, .33], HARM: [13000, .26] }, JAMMED_PK = .45, IN_THE_AIR = 4, ON_DECK = 5;
@@ -217,7 +217,7 @@ export class Strike {
   }
   blueAll() { const G = this.G; return [...(this.flying ? [G.player] : []), ...this.wings.filter(w => w.airborne).map(w => w.jet)]; }
   airStart(j, pos, head, speed) { j.pos.copy(pos); j.face(flat(head)); j.speed = speed; j.scale = 1; j.gear = 0; this.G.trip.phase = null; this.G.setThrottle(.78); }
-  addJ15(pos, head, speed) { const j = newJet('J15', pos, head, speed); j.name = '殲-15'; j.hp = j.maxHp = 100; j.n = { srm: 4, lrm: 8, asm: 0, gun: 150, flare: 8, chaff: 8 }; j.pilot = new J15Pilot(j, this); this.G.jets.push(j); return j; }
+  addJ15(pos, head, speed, key = 'J15') { const j = newJet(key, pos, head, speed), c = JETS[key]; j.name = RED[key]; j.hp = j.maxHp = 100; j.n = { srm: c.srm, lrm: c.lrm, asm: 0, gun: 150, flare: 8, chaff: 8 }; j.pilot = new J15Pilot(j, this); this.G.jets.push(j); return j; }
   place(dt) { this.guide.addScaledVector(this.course, KNOTS * dt); const f = this.course; for (const s of this.ships) if (s.hp > 0) s.pos.copy(this.guide).addScaledVector(t.set(-f.z, 0, f.x), s.at[0]).addScaledVector(f, s.at[1]).setY(0); }
   get alive() { return this.ships.filter(s => s.hp > 0); }
   get flying() { const G = this.G; return !G.dead && !this.taking && G.player.hp > 0 && !G.trip.ground; }
@@ -250,7 +250,7 @@ export class Strike {
     if (this.wings.some(w => w.role === 'SEA' && w.airborne && w.jet.n.asm > 0 && w.jet.pos.distanceTo(this.guide) < 56000)) this.waited += dt;
     for (const w of this.wings) { if (!w.alive) { if (!w.gone) { w.gone = true; this.lost++; this.radio(`${w.name}：被擊落`); } continue; } w.owed += dt; if (w.owed < .031 && w.jet.pos.distanceTo(G.player.pos) > 3500) continue; const s = w.owed; w.owed = 0; w.update(s, this); }
     for (const s of this.ships) if (s.hp <= 0 && !s.gone) { s.gone = true; this.sunk++; if (s.last === 'mine') G.score += s.kind === 'CV17' ? 2100 : 300; else { G.score += 500; } G.say(`${s.name}沉沒`); }
-    if (this.phase !== 'INBOUND' && this.ships[0].hp > 0 && this.onDeck > 0 && G.jets.length < IN_THE_AIR && (this.launchIn -= dt) <= 0) { this.launchIn = this.onDeck > ON_DECK + 1 ? 4.5 : rnd(14, 24); this.onDeck--; const j = this.addJ15(this.ships[0].pos, this.course, 0); j.deck = 0; j.pilot.jump(0); }
+    if (this.phase !== 'INBOUND' && this.ships[0].hp > 0 && this.onDeck > 0 && G.jets.length < IN_THE_AIR && (this.launchIn -= dt) <= 0) { this.launchIn = this.onDeck > ON_DECK + 1 ? 4.5 : rnd(14, 24); const j = this.addJ15(this.ships[0].pos, this.course, 0, this.onDeck % 3 ? 'J15' : 'J31'); this.onDeck--; j.deck = 0; j.pilot.jump(0); }
     const L = this.choices(); if (!L.includes(this.shipT)) { const o = G.player.arm === 'HARM' ? ['T055', 'T052D', 'T054A', 'CV17'] : ['CV17', 'T055', 'T052D', 'T054A', 'T901']; this.shipT = L.sort((a, b) => o.indexOf(a.kind) - o.indexOf(b.kind))[0] || null; }
     if (this.ships[0].hp <= 0 && !G.over) { this.wonAt ??= this.clock; if (this.clock > this.wonAt + 7) { G.score += 250 * this.wings.filter(w => w.alive).length; G.end(true, `山東艦已擊沉，擊沉敵艦 ${this.sunk} 艘，損失 ${this.lost} 架`); } }
   }
@@ -276,7 +276,7 @@ export class Strike {
   hit(T, m) {
     if (T.own) return this.raid.hit(T, m);
     if (T.isShip) { T.last = m.mine ? 'mine' : 'wing'; this.stats.hit++; const left = Math.max(0, T.hp - m.dmg) / T.maxHp, s = m.kind === 'HARM' && !T.out ? (T.out = true, T.tracks.clear(), m.mine && (this.G.score += 400), `${T.name}雷達失效`) : `命中${T.name}，剩 ${Math.round(left * 100)}%`; if (left > 0) m.mine ? this.G.say(s) : this.radio(s); }
-    else if (T.key === 'J15' && m.friend && T.hp > 0 && T.hp <= m.dmg) { this.flightKills++; this.radio('隊友擊落一架殲-15'); }
+    else if (RED[T.key] && m.friend && T.hp > 0 && T.hp <= m.dmg) { this.flightKills++; this.radio(`隊友擊落一架${T.name}`); }
   }
 
   // ---- the player is shot down: go on in a wingman's aircraft, where it is and with what it still carries

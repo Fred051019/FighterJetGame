@@ -1,0 +1,13 @@
+// spectator view by real touches: pause page, drag, pinch, two-finger move, hide, buttons, back to the flight
+module.exports = async ({ p, c, shot }) => {
+  await p.evaluate(async () => { VD.game.filmSeen = true; VD.set.mission = 2; VD.set.jet = 'F35'; await VD.start(); for (let i = 0; i < 20; i++) VD.step(1 / 30); });
+  const d = await c.newCDPSession(p), T = (type, pts) => d.send('Input.dispatchTouchEvent', { type, touchPoints: pts.map(([x, y], id) => ({ x, y, id })) }), tick = () => p.evaluate(() => { for (let i = 0; i < 3; i++) VD.step(1 / 30); const s = VD.see; return s ? [s.i, +s.yaw.toFixed(2), +s.el.toFixed(2), +s.dist.toFixed(1), +s.off.length().toFixed(1), s.list.length] : 'closed'; });
+  const before = await p.evaluate(() => { const j = VD.game.player; return [VD.game.time, ...j.pos.toArray()].join(); });
+  await p.tap('#pause'); await p.waitForTimeout(200); await shot('pause'); await p.tap('#lookB'); console.log('open', await tick());
+  await T('touchStart', [[400, 180]]); for (let i = 1; i < 9; i++) await T('touchMove', [[400 + i * 15, 180 + i * 4]]); await T('touchEnd', []); console.log('drag', await tick());
+  await T('touchStart', [[350, 180], [450, 180]]); for (let i = 1; i < 9; i++) await T('touchMove', [[350 - i * 8, 180], [450 + i * 8, 180]]); await T('touchEnd', []); console.log('pinch out', await tick());
+  await T('touchStart', [[350, 180], [450, 180]]); for (let i = 1; i < 9; i++) await T('touchMove', [[350 + i * 10, 180 + i * 5], [450 + i * 10, 180 + i * 5]]); await T('touchEnd', []); console.log('move', await tick());
+  await p.touchscreen.tap(400, 150); await p.waitForTimeout(100); console.log('bare', await p.evaluate(() => document.querySelector('#see').className)); await p.touchscreen.tap(400, 150); await p.waitForTimeout(100); console.log('shown', await p.evaluate(() => document.querySelector('#see').className));
+  await p.tap('#seeQ'); console.log('next', await tick()); await p.tap('[data-s=left]'); console.log('left', await tick()); for (let i = 0; i < 3; i++) await p.tap('#seeP'); console.log('previous', await tick()); await p.waitForTimeout(1500); await tick(); await shot('last');
+  const n = await p.evaluate(() => VD.world.scene.children.length); await p.tap('#seeX'); console.log('children', n, await p.evaluate(() => VD.world.scene.children.length)); await p.waitForTimeout(200); await p.tap('#resume'); console.log('same place', before === await p.evaluate(() => { const j = VD.game.player; return [VD.game.time, ...j.pos.toArray()].join(); })); console.log('back', await tick(), await p.evaluate(() => VD.game.time)); await shot('back');
+};

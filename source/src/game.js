@@ -1,14 +1,14 @@
 // The three missions: rules, waves, weapons, damage. Drawing of moving things is fed from here.
 import * as THREE from 'three';
 import * as A from './assets.js';
-import { V, clamp, rnd, pick, Body, Jet, Missile, Pilot, Bomber, carry, asmRange, ARM, ROLES, LOADS, roleFor } from './sim.js';
+import { V, clamp, rnd, pick, Body, Jet, Missile, Pilot, Bomber, carry, asmRange, ARM, ROLES, LOADS, roleFor, RED } from './sim.js';
 import { missileMesh, STATIONS, stations, loading } from './world.js';
 import { ShipRadar } from './shipradar.js';
 import { Trip, site } from './trip.js';
 import { surfaces } from './surfaces.js';
 import { Crew } from './crew.js';
 import { Pit } from './pit.js';
-import { CloseInGuns, NavalFx } from './naval.js';
+import { CloseInGuns, NavalFx, ESCORTS } from './naval.js';
 import { Strike, NAVAL } from './strike.js';
 import { Opening } from './opening.js';
 
@@ -30,14 +30,14 @@ export class Game {
   setThrottle(v) { this.input.thr = v; this.player.thr = v; }
 
   async load(mi, key, step = () => {}) {
-    const W = this.world, need = [...new Set([key, ...(mi === 3 ? ['F18', 'F35', 'J15', 'DESTROYER', 'FRIGATE'] : mi === 0 ? ['F22', 'F16', 'F15'] : ['F22', 'F16', 'F15', 'B52', 'B1', 'B2']), ...(mi === 2 ? ['DESTROYER', 'FRIGATE'] : [])])]; let n = 0; const all = need.length + 3, tick = p => p.then(r => (step(++n / all), r));
+    const W = this.world, need = [...new Set([key, ...(mi === 3 ? ['F18', 'F35', 'J15', 'J31', 'DESTROYER', 'FRIGATE'] : mi === 0 ? ['F22', 'F16', 'F15'] : ['F22', 'F16', 'F15', 'B52', 'B1', 'B2']), ...(mi === 2 ? ['DESTROYER', 'FRIGATE'] : []), ...(mi >= 2 ? ESCORTS.map(e => e.key) : [])])]; let n = 0; const all = need.length + 3, tick = p => p.then(r => (step(++n / all), r));
     await Promise.all([tick(W.loadTerrain()), tick(mi >= 2 ? A.model('CARRIER') : A.batch('airbase').then(b => this._air ??= b)), tick(mi >= 2 ? A.batch('deck').then(b => this._deck ??= b) : Promise.resolve()), A.loadKit(), A.pit(key), ...(mi === 3 ? [this.audio.voices(A).catch(e => console.warn('voice', e)), ...['SHANDONG', 'E2D', 'E2DDOME', 'E2DPROP', 'E2DGEAR'].map(k => A.model(k)), ...(W.q.puffs >= 1500 ? [A.model('J15')] : []), A.model('F18'), A.model('F35'), A.pit('F18'), A.pit('F35')] : []), ...need.map(k => tick(Promise.all([A.farModel(k), k === key || k[0] === 'B' ? A.model(k).catch(() => null) : null])))]);
     W.clouds(); W.particles();
   }
   async begin(mi, key, role = 'AIR') {
     this.clear(); this.role = roleFor(key, role); this.shipState = 'SEARCH'; this.shipK = 0; const W = this.world; this.mi = mi; this.key = key; this.mission = MISSIONS[mi]; const ship = mi >= 2; W.ocean = ship; W.uni.uOcean.value = ship ? 1 : 0;
     this.site = ship ? site.ship() : site.base(A.index.base_y); this.base = ship ? V(0, 18, 0) : V(0, A.index.base_y, 0);
-    if (ship) { const g = new THREE.Group(); for (const p of await A.model('CARRIER')) { const m = new THREE.Mesh(p.geo, p.mat); m.receiveShadow = true; g.add(m); } g.add(this._deck); this.add(g); if (mi === 2) for (const [x, n, len] of [[950, -650, 155], [-1250, 1150, 134]]) { const s = await W.ship({ key: 'DESTROYER', len }); s.update(V(x, 0, -n), new THREE.Quaternion()); this.stage.push(s.g); } } else this.add(this._air);
+    if (ship) { const g = new THREE.Group(); for (const p of await A.model('CARRIER')) { const m = new THREE.Mesh(p.geo, p.mat); m.receiveShadow = true; g.add(m); } g.add(this._deck); this.add(g); if (mi === 2) for (const e of ESCORTS) this.friends.push({ ...e, pos: V(e.at[0], 0, -e.at[1]), q: new THREE.Quaternion(), craft: await W.ship(e) }); } else this.add(this._air);
     this.lamps = A.index.lights[ship ? 'deck' : 'airbase'].map(l => ({ p: V(l[0], l[1], l[2]), c: [l[3] / 255, l[4] / 255, l[5] / 255] }));
     const f = (k, name, x, y, z, hp, r) => Object.assign({ k, name, pos: V(x, this.base.y + y, -z), hp, maxHp: hp, r });
     this.sites = mi === 3 ? [] : ship ? [Object.assign(f('command', '航母', 0, -4, 40, 260, 60), { isShip: true })] : mi === 1 ? [f('command', '指揮中心', 420, 10, -290, 140, 52), f('runway', '跑道', 0, 0, 0, 180, 210), f('radar', '雷達站', -520, 14, 360, 100, 42)] : [];
@@ -49,7 +49,7 @@ export class Game {
     this.say(mi === 0 ? '第 1 波：攔截敵機' : ship ? '油門推到底，彈射起飛' : '油門推到底，加速後把搖桿往後拉起飛');
   }
   add(o) { this.world.scene.add(o); this.stage.push(o); }
-  clear() { if (this.film) { this.film.done = true; for (const s of this.film.heard) try { s.stop(); } catch {} this.film = null; } for (const o of this.stage) this.world.scene.remove(o); this.stage = []; for (const c of this.crafts?.values() || []) c.dispose(); for (const m of this.marks?.values() || []) this.world.scene.remove(m); this.crew?.dispose(); this.crew = null; this.guns?.dispose(); this.guns = null; this.strike?.dispose(); this.strike = null; this.fx = null; this.pit?.dispose(); this.pit = null; this.trip = new Trip(this); this.bayT = this.bayK = 0; this.craft?.dispose(); this.craft = null; this.crafts = new Map(); this.marks = new Map(); this.world.uni.uWake?.value.forEach(w => w.w = 0); }
+  clear() { for (const s of this.friends || []) s.craft.dispose(); this.friends = []; if (this.film) { this.film.done = true; for (const s of this.film.heard) try { s.stop(); } catch {} this.film = null; } for (const o of this.stage) this.world.scene.remove(o); this.stage = []; for (const c of this.crafts?.values() || []) c.dispose(); for (const m of this.marks?.values() || []) this.world.scene.remove(m); this.crew?.dispose(); this.crew = null; this.guns?.dispose(); this.guns = null; this.strike?.dispose(); this.strike = null; this.fx = null; this.pit?.dispose(); this.pit = null; this.trip = new Trip(this); this.bayT = this.bayK = 0; this.craft?.dispose(); this.craft = null; this.crafts = new Map(); this.marks = new Map(); this.world.uni.uWake?.value.forEach(w => w.w = 0); }
   newJet(first) {
     const j = this.player = new Jet(this.key); j.maxHp = 100 + this.bonus.hp; j.hp = j.maxHp; this.refill(); j.abCmd = false; this.input.ab = false; this.dead = 0; this.trip.phase = null; this.subs = {};
     if (this.mi === 0) { const a = first ? 0 : rnd(0, 6.28); j.pos.set(first ? 0 : Math.sin(a) * 6000, 2600, first ? 6000 : Math.cos(a) * 6000); j.face(V(first ? 0 : -Math.sin(a), 0, first ? -1 : -Math.cos(a))); j.speed = 480; this.setThrottle(.75); } else this.trip.ready();
@@ -141,7 +141,7 @@ export class Game {
       if (S.ship) { const [lx, lz] = S.lane(p); if (Math.abs(lx) < 13 && lz > -92 && lz < 95 && wheel <= S.y + .05 && wheel > S.y - 4) { if (lz < -1) { if (this.soft(5.5)) return this.trip.touch(); return this.playerDown('著艦太重'); } p.y = S.y + 3.05; j.vd.y = Math.max(0, j.vd.y); if (!this.bolt) { this.bolt = 1; this.say('沒鉤到，加滿油門重飛', true); } } else if (wheel > S.y + 30) this.bolt = 0; }
       else if (Math.abs(p.x) < 26 && -p.z > -1200 && -p.z < 1000 && wheel <= S.y) { if (this.soft(6.5)) return this.trip.touch(); return this.playerDown('著陸太重'); }
     }
-    if (S.ship) { const [lx, lz] = S.lane(p); if (p.y < 19.5 && Math.abs(p.x) < 34 && -p.z > -124 && -p.z < 208) return this.playerDown('撞上航母'); }
+    if (S.ship) { const [lx, lz] = S.lane(p); if (p.y < 19.5 && p.x > -43 && p.x < 37 && -p.z > -124 && -p.z < 208) return this.playerDown('撞上航母'); }
     if (p.y - (j.gear > .5 ? 2.6 : 1) < this.world.height(p.x, p.z)) return this.playerDown(this.world.ocean ? '墜入海面' : '撞上地面');
     this.pull = !guide && j.vd.y < -.02 && agl - j.pullOut(Math.min(6, j.nmax || 5)) < Math.max(60, -j.vd.y * j.speed * 1.1);
   }
@@ -199,7 +199,8 @@ export class Game {
 
   // ------------------------------------------------------------------ put everything where it is now
   draw(dt) {
-    const W = this.world, j = this.player, wing = this.strike ? this.strike.wings.filter(w => w.shown).map(w => w.jet) : [], own = this.strike ? this.strike.raid.escorts.filter(s => s.hp > 0) : [], live = new Set([...this.jets, ...wing, ...own, ...(this.film?.jets || []), ...this.bombers, ...this.ships, ...this.sinking]); for (const x of live) { let c = this.crafts.get(x); if (c === undefined) { this.crafts.set(x, null); const M = this.crafts; (x.len ? W.ship(x) : W.aircraft(x.key, (!!x.wing || x.key === 'J15') && W.q.puffs >= 1500 || (!!x.big && !x.isShip), false, x.wing?.task)).then(c => { if (x.wing || x.key === 'J15') c.nearD = x.wing ? 130 : 260; if (M === this.crafts && live.has(x) && (x.hp > 0 || x.isShip)) M.set(x, c); else c.dispose(); }); } else if (c) { c.update(x.pos, x.q, { burn: x.burn || 0, gear: x.gear || 0 }); if (x.wing && c.has) c.setStores({ SRM: x.n.srm, LRM: x.n.lrm, ASM: x.n.asm }); } if (x.big && !x.isShip === false) continue; if (x.ab) W.glow(t.copy(x.pos).addScaledVector(x.f, -8), .6, 2, 1.1, .7, 1.6); }
+    const W = this.world, j = this.player, wing = this.strike ? this.strike.wings.filter(w => w.shown).map(w => w.jet) : [], own = this.strike ? this.strike.raid.escorts.filter(s => s.hp > 0) : [], live = new Set([...this.jets, ...wing, ...own, ...(this.film?.jets || []), ...this.bombers, ...this.ships, ...this.sinking]); for (const x of live) { let c = this.crafts.get(x); if (c === undefined) { this.crafts.set(x, null); const M = this.crafts; (x.len ? W.ship(x) : W.aircraft(x.key, (!!x.wing || !!RED[x.key]) && W.q.puffs >= 1500 || (!!x.big && !x.isShip), false, x.wing?.task)).then(c => { if (x.wing || RED[x.key]) c.nearD = x.wing ? 130 : 260; if (M === this.crafts && live.has(x) && (x.hp > 0 || x.isShip)) M.set(x, c); else c.dispose(); }); } else if (c) { c.update(x.pos, x.q, { burn: x.burn || 0, gear: x.gear || 0 }); if (x.wing && c.has) c.setStores({ SRM: x.n.srm, LRM: x.n.lrm, ASM: x.n.asm }); } if (x.big && !x.isShip === false) continue; if (x.ab) W.glow(t.copy(x.pos).addScaledVector(x.f, -8), .6, 2, 1.1, .7, 1.6); }
+    for (const s of this.friends) s.craft.update(s.pos, s.q);
     for (const [x, c] of this.crafts) if (!live.has(x)) { c?.dispose(); this.crafts.delete(x); }
     for (const w of this.wrecks) { w.t -= dt; w.v.y -= 30 * dt; w.pos.addScaledVector(w.v, dt); w.q.multiply(new THREE.Quaternion().setFromAxisAngle(t.set(.3, .1, 1).normalize(), w.s * dt)); w.c?.update(w.pos, w.q); if (Math.random() < dt * 28) W.puff(w.pos, t.set(rnd(-4, 4), 4, rnd(-4, 4)), 3.5, [1, .5, .2], .8, 3, 15, .8); if (w.pos.y < W.height(w.pos.x, w.pos.z)) { W.blast(w.pos, 1.3, true); w.t = 0; } if (w.t <= 0) w.c?.dispose(); } this.wrecks = this.wrecks.filter(w => w.t > 0);
     for (const s of this.sinking) { s.sink += dt; const u = Math.min(1, s.sink / 48), e = u * u * (3 - 2 * u); s.speed *= Math.exp(-dt / 6); s.pos.addScaledVector(s.vd, s.speed * dt); s.pos.y = -3 * Math.min(1, s.sink / 12) - 58 * Math.max(1, s.k || 1) * Math.max(0, u - .22) ** 1.5; s.q.copy(s.q0).multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(s.stern * e, 0, s.list * Math.min(1, e * 1.6), 'XYZ'))); if (Math.random() < dt * 16) W.puff(this.fx.local(s, pick([-9, 9]), 0, rnd(-70, 60), t).setY(.6), t2.set(rnd(-2, 2), rnd(2, 9), rnd(-2, 2)), 3, [.86, .91, .94], .55, 3, 13, 0, 1); } this.sinking = this.sinking.filter(s => s.sink < 48); this.fx?.draw(dt); this.guns?.draw(dt); this.strike?.draw(dt);

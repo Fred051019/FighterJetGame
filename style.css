@@ -137,3 +137,17 @@ dd button { font-size: 13px; padding: 4px 12px; }
 #filmX { display: none; position: fixed; z-index: 6; right: calc(env(safe-area-inset-right) + 12px); top: calc(env(safe-area-inset-top) + 4px); min-height: 40px; padding: 0 18px; color: #fff; background: transparent; border: 1px solid rgba(255, 255, 255, .45); }
 .cinema[data-mode=play]:not(.modal) #filmX { display: block; }
 .cinema #play { visibility: hidden; }
+
+/* spectator view */
+.see #play { display: none !important; }
+#see, #seeV { position: absolute; inset: 0; touch-action: none; }
+#see button { color: #fff; background: var(--glass); border: 1px solid rgba(255, 255, 255, .34); font-size: 13px; min-height: 44px; min-width: 44px; padding: 4px 13px; text-shadow: 0 1px 2px rgba(0, 0, 0, .5); }
+#see button:active, #see [aria-pressed=true] { background: var(--haze); color: var(--ink); text-shadow: none; }
+#seeT { position: absolute; left: calc(var(--l) + 16px); top: calc(var(--t) + 10px); color: #fff; text-shadow: 0 1px 3px rgba(0, 0, 0, .8); pointer-events: none; }
+#seeT b { display: block; font-size: 19px; line-height: 1.3; }
+#seeT span { font-size: 13px; }
+#seeX { position: absolute; right: calc(var(--r) + 12px); top: calc(var(--t) + 10px); }
+#seeB { position: absolute; left: 0; right: 0; bottom: calc(var(--b) + 12px); display: flex; justify-content: center; gap: 10px; pointer-events: none; }
+#seeB button { pointer-events: auto; }
+#seeS { display: flex; gap: 4px; }
+#see.bare > :not(#seeV) { visibility: hidden; }
