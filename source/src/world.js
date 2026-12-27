@@ -246,6 +246,20 @@ export class World {
   }
 
   // ---------------------------------------------------------------- objects
+  // aircraft parked on the deck: the detailed model with its gear down, one instanced mesh for all aircraft of a type
+  async parked(all) {
+    const list = all.filter(p => p[0] !== 'P:TUG');
+    const mid = V(); for (const p of list) mid.add(tvv.set(p[1], p[2], p[3])); mid.divideScalar(list.length);
+    const lod = new THREE.LOD(), near = new THREE.Group(), far = new THREE.Group(); lod.position.copy(mid);
+    for (const key of new Set(list.map(p => p[0]))) {
+      const at = list.filter(p => p[0] === key).map(p => new THREE.Matrix4().makeRotationY(-p[4]).setPosition(p[1] - mid.x, p[2] - mid.y, p[3] - mid.z)), c = await this.aircraft(key, true, false);
+      const many = (m, rel, to) => { const o = new THREE.InstancedMesh(m.geometry, m.material, at.length); at.forEach((a, i) => o.setMatrixAt(i, rel ? a.clone().multiply(rel) : a)); o.castShadow = m.castShadow; o.receiveShadow = m.receiveShadow; o.renderOrder = m.renderOrder; to.add(o); };
+      const shown = o => { for (; o && o !== c.near; o = o.parent) if (!o.visible) return false; return true; };
+      c.setGear(1); c.g.updateMatrixWorld(true); c.near.traverse(m => { if (m.isMesh && shown(m)) many(m, m.matrixWorld, near); }); many(c.far, null, far); c.dispose();
+    }
+    for (const p of all) if (p[0] === 'P:TUG') { const m = A.kitMesh('TUG'); m.position.set(p[1] - mid.x, p[2] - mid.y, p[3] - mid.z); m.rotation.y = -p[4]; near.add(m); }
+    lod.addLevel(near, 0); lod.addLevel(far, 450); return lod;
+  }
   async aircraft(key, near = true, own = false, role = 'AIR') { await A.loadKit(); const [f, m] = await Promise.all([A.farModel(key), near && A.index.models[A.body(key)].parts?.length ? A.model(key) : null]); return new Craft(this, key, f, m, own, role); }
   // a ship scaled to its class; the detailed model of our own ships is loaded when the camera first comes close
   async ship(s) {

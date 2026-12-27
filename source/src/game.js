@@ -37,7 +37,7 @@ export class Game {
   async begin(mi, key, role = 'AIR') {
     this.clear(); this.role = roleFor(key, role); this.shipState = 'SEARCH'; this.shipK = 0; const W = this.world; this.mi = mi; this.key = key; this.mission = MISSIONS[mi]; const ship = mi >= 2; W.ocean = ship; W.uni.uOcean.value = ship ? 1 : 0;
     this.site = ship ? site.ship() : site.base(A.index.base_y); this.base = ship ? V(0, 18, 0) : V(0, A.index.base_y, 0);
-    if (ship) { const g = new THREE.Group(); for (const p of await A.model('CARRIER')) { const m = new THREE.Mesh(p.geo, p.mat); m.receiveShadow = true; g.add(m); } g.add(this._deck); this.add(g); if (mi === 2) for (const e of ESCORTS) this.friends.push({ ...e, pos: V(e.at[0], 0, -e.at[1]), q: new THREE.Quaternion(), craft: await W.ship(e) }); } else this.add(this._air);
+    if (ship) { const g = new THREE.Group(); for (const p of await A.model('CARRIER')) { const m = new THREE.Mesh(p.geo, p.mat); m.receiveShadow = true; g.add(m); } g.add(this._deck); this.add(g); this.add(this._parked ??= await W.parked(A.index.parked)); if (mi === 2) for (const e of ESCORTS) this.friends.push({ ...e, pos: V(e.at[0], 0, -e.at[1]), q: new THREE.Quaternion(), craft: await W.ship(e) }); } else this.add(this._air);
     this.lamps = A.index.lights[ship ? 'deck' : 'airbase'].map(l => ({ p: V(l[0], l[1], l[2]), c: [l[3] / 255, l[4] / 255, l[5] / 255] }));
     const f = (k, name, x, y, z, hp, r) => Object.assign({ k, name, pos: V(x, this.base.y + y, -z), hp, maxHp: hp, r });
     this.sites = mi === 3 ? [] : ship ? [Object.assign(f('command', '航母', 0, -4, 40, 260, 60), { isShip: true })] : mi === 1 ? [f('command', '指揮中心', 420, 10, -290, 140, 52), f('runway', '跑道', 0, 0, 0, 180, 210), f('radar', '雷達站', -520, 14, 360, 100, 42)] : [];

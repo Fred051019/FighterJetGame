@@ -201,7 +201,7 @@ index["wells"] = {"F18": openings(LAYOUT["F18"]["wells"])}
 index["racks"] = {k: {j: [[float(q) for q in s.pos] for s in LAYOUT[k][i] if s.bay] for i, j in (("SRM5", "SRM"), ("LRM15", "LRM"))} for k in ("F22", "F35")}
 index["racks"]["F35SEA"] = {j: [[float(q) for q in s.pos] for s in layout("F35", "SEA")[i]] for i, j in (("LRM15", "LRM"), ("AGM154", "ASM"))}
 index["racks"]["F35SEAD"] = index["racks"]["F35SEA"]
-KIT = [f"BAY:{k}:{b['name']}" for k in index["bays"] for b in index["bays"][k]] + "LOADER LARM LTABLE TRAILER TRUCK HOOK JBD AIM120 AIM9 AGM84 GLIDEWING CIWSBASE CIWSDECK CIWSGUN AGM88 PL15 PL10 ALQ99 ALQ218 TANK480 SHIPSAM SHIP901 J15GEAR J31GEAR".split() + [f"CREW:{c}:{p}" for c, ps in
+KIT = [f"BAY:{k}:{b['name']}" for k in index["bays"] for b in index["bays"][k]] + "LOADER LARM LTABLE TRAILER TRUCK HOOK JBD AIM120 AIM9 AGM84 GLIDEWING CIWSBASE CIWSDECK CIWSGUN AGM88 PL15 PL10 ALQ99 ALQ218 TANK480 SHIPSAM SHIP901 J15GEAR J31GEAR TUG".split() + [f"CREW:{c}:{p}" for c, ps in
     {"red": "stand work", "olive": "stand work", "brown": "stand work", "green": "kneel", "yellow": "stand up up2 wave point"}.items() for p in ps.split()]
 def coloured(key):
     """A model without pictures."""
@@ -231,7 +231,7 @@ def lights(L):
 
 
 index["lights"] = {"airbase": lights(L)}
-sb, L = scenery.build_carrier(g)[:2]; first = sb.gpu_skip[0]; batch("deck", sb, [first] + [s for s, m in zip(sb.gpu_skip, sb.gpu_models) if m[0] in ("DDG51", "CG47", "LHA6")]); index["lights"]["deck"] = lights(L)      # the escorts are drawn one by one: they can burn and sink
+sb, L = scenery.build_carrier(g)[:2]; first = sb.gpu_skip[0]; batch("deck", sb, [first] + [s for s, m in zip(sb.gpu_skip, sb.gpu_models) if m[0] in ("DDG51", "CG47", "LHA6", "F18", "F35", "P:TUG")]); index["parked"] = [[m[0], round(m[1][0], 2), round(m[1][1], 2), round(-m[1][2], 2), round(float(m[2]), 4)] for m in sb.gpu_models if m[0] in ("F18", "F35", "P:TUG")]; index["lights"]["deck"] = lights(L)      # the escorts are drawn one by one: they can burn and sink
 index["lane"] = dict(angle=scenery.LANE_ANGLE, origin=list(scenery.LANE_ORIGIN), deck=scenery.DECK_Y, cat=[list(p) for p in scenery.CATAPULT1], outline=[list(p) for p in scenery.DECK_OUTLINE])
 
 # terrain: 48 m grid, delta coded, two byte planes; the same periodic 49 km map as on the PC
