@@ -223,21 +223,22 @@ export class World {
       fragmentShader: COMMON + `uniform sampler2D uT; varying vec2 u; varying vec4 k; varying float dd, far; void main(){ float a = smoothstep(.02, .9, texture2D(uT, u).a) * k.a * smoothstep(.7, 2.2, dd); if (a < .004) discard; gl_FragColor = vec4(mix(uHaze, k.rgb, haze(far)), 1.); ${OUT} gl_FragColor.rgb *= a; gl_FragColor.a = a * (1. - clamp(max(k.r - 1.6, 0.) * .5, 0., .9)); }` }));
     this.pp.frustumCulled = false; this.pp.renderOrder = 40; this.scene.add(this.pp);
     // glowing points and streaks: flares, bullets, lamps
-    const m = 420, h = new THREE.InstancedBufferGeometry(); this.sn = m; h.setAttribute('position', g.getAttribute('position')); h.setIndex([0, 1, 2, 0, 2, 3]);
+    const m = 1000, h = new THREE.InstancedBufferGeometry(); this.sn = m; h.setAttribute('position', g.getAttribute('position')); h.setIndex([0, 1, 2, 0, 2, 3]);
     this.sa = ['a', 'b', 'c'].map(k => { const t = new THREE.InstancedBufferAttribute(new Float32Array(m * 4), 4); t.setUsage(THREE.DynamicDrawUsage); h.setAttribute(k, t); return t; });
-    this.sp = new THREE.Mesh(h, new THREE.ShaderMaterial({ uniforms: { uH: { value: 1 } }, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+    this.sp = new THREE.Mesh(h, new THREE.ShaderMaterial({ uniforms: { uH: { value: 1 } }, transparent: true, depthWrite: false, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,      // c.w: how much of the background a streak hides (0: light only)
       vertexShader: `attribute vec4 a, b, c; varying vec2 u; varying vec4 k; uniform float uH;       // a: head, size m   b: tail, least size px   c: colour
         void main(){ vec4 p = viewMatrix * vec4(a.xyz, 1.), q = viewMatrix * vec4(b.xyz, 1.); vec2 d = p.xy / -p.z - q.xy / -q.z; float l = length(d); vec2 x = l > 1e-5 ? d / l : vec2(1., 0.), y = vec2(-x.y, x.x);
           vec4 v = position.x > 0. ? p : q; float s = max(a.w, b.w * -v.z / uH); v.xy += (x * position.x + y * position.y) * s; gl_Position = p.z > -1. || q.z > -1. ? vec4(2.) : projectionMatrix * v; u = position.xy; k = c; }`,
-      fragmentShader: 'varying vec2 u; varying vec4 k; void main(){ float r = max(0., 1. - dot(u, u)); gl_FragColor = vec4(k.rgb * k.a * (r * r + pow(r, 12.) * 1.5), 1.); }' }));
+      fragmentShader: 'varying vec2 u; varying vec4 k; void main(){ float r = max(0., 1. - dot(u, u)); gl_FragColor = vec4(k.rgb * (r * r + pow(r, 12.) * 1.5), k.a * min(1., r * r * 1.6)); }' }));
     this.sp.frustumCulled = false; this.sp.renderOrder = 41; this.scene.add(this.sp); this.sk = 0;
   }
   puff(p, v, life, col, alpha, s0, s1, glow = 0, drag = 1.2) {
     const i = this.pi = (this.pi + 1) % this.pn, [a, b, c, e] = this.pa;
     a.setXYZW(i, p.x, p.y, p.z, this.uni.uTime.value); b.setXYZW(i, v.x, v.y, v.z, life); c.setXYZW(i, col[0], col[1], col[2], alpha); e.setXYZW(i, s0, s1, glow, drag); this.pNew = true;
   }
-  glow(p, size, r, g, b, px = 0, tail = p) { const i = this.sk; if (i >= this.sn) return; this.sk++; const [A1, B, C] = this.sa; A1.setXYZW(i, p.x, p.y, p.z, size); B.setXYZW(i, tail.x, tail.y, tail.z, px); C.setXYZW(i, r, g, b, 1); }
+  glow(p, size, r, g, b, px = 0, tail = p, cover = 0) { const i = this.sk; if (i >= this.sn) return; this.sk++; const [A1, B, C] = this.sa; A1.setXYZW(i, p.x, p.y, p.z, size); B.setXYZW(i, tail.x, tail.y, tail.z, px); C.setXYZW(i, r, g, b, cover); }
   blast(p, k = 1, ground = false) {
+    this.onBlast?.(p, k);
     const R = s => (Math.random() - .5) * 2 * s, v = V();
     this.puff(p, v, .22, [1.6, 1.3, .9], 1, 14 * k, 30 * k, 2.4, 0);
     for (let i = 0; i < 12; i++) this.puff(p, v.set(R(60), R(60) + (ground ? 40 : 0), R(60)).multiplyScalar(k), .9 + Math.random() * .9, [1.4, .38, .06], .95, 5 * k, 20 * k, 1.1, 2.2);

@@ -24,7 +24,7 @@ export class Sound {
   at(n, p, v = 1, floor = 0) { const L = this.listener; if (!L) return this.play(n, v); const dx = p.x - L.position.x, dy = p.y - L.position.y, dz = p.z - L.position.z, d = Math.hypot(dx, dy, dz), e = L.matrixWorld.elements, g = Math.max(floor, v * Math.min(1, 260 / (d + 120)) * 1.3); if (g < .015) return; const wait = Math.min(2.5, d / 1400) * 1000, pan = (dx * e[0] + dy * e[1] + dz * e[2]) / (d + 1) * .7; setTimeout(() => this.play(n, g, .94 + Math.random() * .12, pan), wait); }
   engine(thr, burn, speed = 0, pit = false) { const k = (pit ? .45 : 1) * (this.until > this.c?.currentTime ? .55 : 1); this.set('ext_idle', thr > .01 ? .28 * (1 - thr * .7) * k : 0, .9 + thr * .4); this.set('ext_mil', pit ? 0 : .5 * thr * thr * k, .75 + thr * .35); this.set('int_mil', pit ? .6 * thr : 0, .8 + thr * .3); this.set('ext_ab', .65 * burn * k, 1); this.set('wind_low', Math.min(.5, (speed / 900) ** 2 * .6) * (pit ? 1.2 : .7), .8 + speed / 1400); }
   gun(on) { if (on === this.g) return; this.g = on; this.set('gun_loop', on ? .8 : 0); if (!on) this.play('gun_tail', .6); }
-  alarms(missile, lock, roll) { this.set('warning', missile ? .5 : 0); this.set('enemy_lock', lock && !missile ? .25 : 0); this.set('roll', roll, .7 + roll); }
+  alarms(missile, lock, roll) { this.set('warning', missile ? .4 + .2 * missile : 0, 1 + .7 * Math.max(0, missile - .5) * 2); this.set('enemy_lock', lock && !missile ? .25 : 0); this.set('roll', roll, .7 + roll); }
   quiet(on) { if (!this.c) return; if (on) this.c.suspend(); else this.c.resume(); }
-  silence() { for (const n of LOOPS) this.set(n, 0); this.g = false; }
+  silence() { this.radio?.stop(); for (const n of LOOPS) this.set(n, 0); this.g = false; }
 }

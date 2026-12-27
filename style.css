@@ -151,3 +151,11 @@ dd button { font-size: 13px; padding: 4px 12px; }
 #seeB button { pointer-events: auto; }
 #seeS { display: flex; gap: 4px; }
 #see.bare > :not(#seeV) { visibility: hidden; }
+
+/* orders through the E-2D */
+#cmdB { display: none; }
+.strike #cmdB { display: block; }
+.film #cmdB, .film #cmd { visibility: hidden; }
+#cmd { position: absolute; right: calc(var(--r) + 10px); top: calc(var(--t) + 56px); display: grid; grid-template-columns: 1fr 1fr; gap: 5px; z-index: 2; }
+#play #cmd button { min-height: 46px; padding: 4px 14px; font-size: 14px; background: rgba(20, 25, 28, .74); }
+#play #cmd [aria-pressed=true] { background: var(--haze); color: var(--ink); text-shadow: none; }

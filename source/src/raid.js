@@ -19,7 +19,7 @@ export class Raid {
   // the destroyer after the opening: badly hit, still afloat
   firstHit() { const s = this.escorts[0]; s.hp = Math.min(s.hp, s.maxHp * .55); if (!s.burns?.length) s.burns = [[-4, 9, 8]]; }
   start() {
-    const S = this.S, G = S.G, L = G.jets.filter(e => e.deck === undefined && e.hp > e.maxHp * .5 && !e.pilot.raid).sort((a, b) => a.pos.distanceTo(G.base) - b.pos.distanceTo(G.base)).slice(0, 2); if (!L.length) return false;
+    const S = this.S, G = S.G, L = G.jets.filter(e => e.deck === undefined && e.hp > e.maxHp * .5 && e.key !== 'J31' && !e.pilot.raid).sort((a, b) => a.pos.distanceTo(G.base) - b.pos.distanceTo(G.base)).slice(0, 2); if (!L.length) return false;
     for (const e of L) { e.pilot.raid = { n: 2, gap: rnd(0, .6) }; e.maxHp = e.hp *= 1.7; } S.awacs.say('raid', () => L[0].pos); return true;
   }
   // direction for a J-15 on its way to our ships; fires when it is close enough

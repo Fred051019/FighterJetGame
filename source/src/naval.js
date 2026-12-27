@@ -17,7 +17,7 @@ export const ESCORTS = [
 
 export class CloseInGuns {
   constructor(world, ships = null, escorts = null) {
-    this.world = world; this.ships = ships; this.g = new THREE.Group(); world.scene.add(this.g); this.rounds = []; const M = this.mounts = [];
+    this.world = world; this.ships = ships; this.red = !!ships; this.g = new THREE.Group(); world.scene.add(this.g); this.rounds = []; const M = this.mounts = [];
     const add = (x, y, n, cx, cn, deck) => { const m = { pos: V(x, y, -n), eye: V(x, y + 2.45, -n), clear: V(cx, 0, -cn).normalize(), burst: 0, pause: 0, owed: 0, base: A.kitMesh(deck ? 'CIWSDECK' : 'CIWSBASE'), gun: A.kitMesh('CIWSGUN') }; m.aim = m.clear.clone(); m.base.position.copy(m.pos); if (deck && cx < 0) m.base.rotation.y = Math.PI; m.gun.position.copy(m.eye); this.g.add(m.base, m.gun); M.push(m); };
     if (ships) { for (const s of ships) s.c.guns.forEach(([x, y, n, cx, cn, gun, k], i) => { const m = { pos: V(x, y, -n), eye: V(), high: PLA_GUNS[gun][0] * k, clear: V(cx, 0, -cn).normalize(), burst: 0, pause: 0, owed: 0, no: i }; m.aim = m.clear.clone(); M.push(m); m.of = s; m.at = m.pos.clone(); m.clear0 = m.clear.clone(); }); return; }     // these guns are part of the ship's picture (world.js ship)
     for (const d of DECK) add(...d, true); if (escorts) for (const s of escorts) for (const d of s.guns) { add(...d, false); const m = M[M.length - 1]; m.of = s; m.at = m.pos.clone(); m.clear0 = m.clear.clone(); } else for (const s of ESCORTS) for (const [x, y, n, ...way] of s.guns) add(s.at[0] + x, y, s.at[1] + n, ...way, false);
@@ -34,12 +34,12 @@ export class CloseInGuns {
       m.T = b?.[1]; if (!b) { m.burst = 0; this._turn(m, m.clear, dt * .25); continue; }
       const T = b[1], w = t2.copy(T.pos).sub(m.eye); if (T.v?.isVector3) w.addScaledVector(T.v, bd / SPEED); else if (T.vd) w.addScaledVector(T.vd, T.speed * (T.scale ?? 1) * bd / SPEED); const off = this._turn(m, w.normalize(), dt);
       if (off > .044 || bd > b[2]) { m.burst = 0; continue; } if (m.burst <= 0) { if (m.pause > 0) continue; m.burst = BURST * rnd(.9, 1.1); sound('ciws', m.eye); }
-      m.firing = true; m.burst -= dt; if (m.burst <= 0) m.pause = PAUSE * rnd(.8, 1.4); m.owed += dt * 24;
-      while (m.owed >= 1) { m.owed--; const v = m.aim.clone(); v.x += rnd(-.005, .005); v.y += rnd(-.005, .005); v.z += rnd(-.005, .005); v.normalize().multiplyScalar(SPEED); if (this.rounds.length < 170) this.rounds.push({ p: m.eye.clone().addScaledVector(m.aim, 2.2).addScaledVector(v, Math.random() * dt), v, life: LIFE }); }
+      m.firing = true; m.burst -= dt; if (m.burst <= 0) m.pause = PAUSE * rnd(.8, 1.4); m.owed += dt * (this.red ? 62 : 24);
+      while (m.owed >= 1) { m.owed--; const v = m.aim.clone(); const e = this.red ? .009 : .005; v.x += rnd(-e, e); v.y += rnd(-e, e); v.z += rnd(-e, e); v.normalize().multiplyScalar(SPEED); if (this.rounds.length < (this.red ? 330 : 170)) this.rounds.push({ p: m.eye.clone().addScaledVector(m.aim, 2.2).addScaledVector(v, Math.random() * dt), v, life: LIFE }); }
       const o = on.get(T); if (o) o[1]++; else on.set(T, [b[0], 1]);
     }
     for (const r of this.rounds) { r.p.addScaledVector(r.v, dt); r.v.y -= 9.81 * dt; r.life -= dt; if (r.p.y < 0) r.life = 0; } this.rounds = this.rounds.filter(r => r.life > 0);
-    const down = []; for (const [T, [k, n]] of on) if (k === 0 && Math.random() < 1 - Math.exp(-Math.min(KILL_MAX, KILL * n) * dt)) down.push(T); else if (k === 2) this.wear?.(T, HURT * n * dt); return down;
+    const down = []; for (const [T, [k, n]] of on) if (k === 0 && Math.random() < 1 - Math.exp(-Math.min(KILL_MAX, KILL * n) * (this.red ? 5 : 1) * (T.kind === 'JSOW' ? .1 : 1) * dt)) down.push(T); else if (k === 2) this.wear?.(T, HURT * n * dt); return down;
   }
   _turn(m, w, dt) { const a = Math.acos(clamp(m.aim.dot(w), -1, 1)), s = TURN * dt; if (a <= s) { m.aim.copy(w); return 0; } const e = t3.copy(w).addScaledVector(m.aim, -m.aim.dot(w)); if (e.length() < 1e-4) e.copy(m.clear); m.aim.multiplyScalar(Math.cos(s)).addScaledVector(e.normalize(), Math.sin(s)).normalize(); return a - s; }
   draw(dt) {
@@ -47,7 +47,7 @@ export class CloseInGuns {
       const near = m.pos.distanceTo(c) < 7000; if (!m.base) { const s = near && this.craft?.(m.of)?.guns?.[m.no]; if (s) { t.copy(m.aim).applyQuaternion(qi.copy(m.of.q).invert()); s.turn.rotation.y = Math.atan2(-t.x, -t.z); s.gun.rotation.x = Math.asin(clamp(t.y, -1, 1)); } } else m.base.visible = m.gun.visible = near; if (near && m.base) { m.gun.rotation.set(Math.asin(clamp(m.aim.y, -1, 1)), Math.atan2(-m.aim.x, -m.aim.z), 0, 'YXZ'); }
       if (!m.firing) continue; const f = .6 + Math.random() * .8; t.copy(m.eye).addScaledVector(m.aim, 2.3); W.glow(t, 1.1 * f, 7, 3.8, 1.2, 2.4); if (near && Math.random() < dt * 18) W.puff(t, t2.copy(m.aim).multiplyScalar(16), 2, [.62, .61, .6], .22, .5, 3.4, 0, 2);
     }
-    for (const r of this.rounds) W.glow(r.p, .17, 3.4, 1.6, .4, 1.25, t.copy(r.p).addScaledVector(r.v, -.018));
+    for (const r of this.rounds) this.red ? W.glow(r.p, .24, 2.6, .34, .16, 1.9, t.copy(r.p).addScaledVector(r.v, -.024), .92) : W.glow(r.p, .17, 3.4, 1.6, .4, 1.25, t.copy(r.p).addScaledVector(r.v, -.018));
   }
 }
 

@@ -111,7 +111,7 @@ export class Jet extends Body {
 
 const SPEC = {      // speed, top, boost, sustain, boost s, motor s, life, damage, fuse, turn, terminal turn, range, coast drag, turn loss, terminal range
   SRM: [650, 1740, 900, 250, 2, 5.1, 12.5, 90, 20, 72, 108, 5000, 34, .105, 1800], LRM: [820, 2240, 820, 300, 2.4, 8.6, 31, 100, 26, 30, 52, 15000, 25, .085, 5600],
-  JSOW: [450, 600, 0, 0, 0, 0, 240, 215, 32, 9, 20, 90000, 0, 0, 4000],      // AGM-154C-1: no motor, see glide()
+  JSOW: [450, 600, 0, 0, 0, 0, 240, 215, 32, 9, 46, 90000, 0, 0, 4000],      // AGM-154C-1: no motor, see glide()
   HARM: [700, 1500, 420, 110, 2.6, 9, 75, 45, 34, 22, 34, 62000, 9, .05, 6000],      // AGM-88: small warhead, a hit takes the ship's radar out
   ASM: [310, 520, 150, 55, 3, 16, 90, 165, 34, 12, 20, 38000, 8, .025, 4500], SSM: [240, 290, 60, 20, 1.5, 400, 200, 24, 45, 10, 20, 45000, 0, .01, 3000],
 };
@@ -140,7 +140,7 @@ export class Missile {
       if (T.vd) r.addScaledVector(T.vd, T.speed * (T.scale ?? 1) * go * lead); else if (T.v) r.addScaledVector(T.v, go * lead);
       if (this.kind === 'HARM' && d > 14000) r.y += Math.min(1650, (d - 14000) * .12 + 280);
       if (lr && d > 8500) r.y += Math.min(1650, (d - 8500) * .12 + 280);
-      if ((this.kind === 'ASM' || this.kind === 'SSM') && d > this.term * .35) { r.y = d * clamp(((this.kind === 'ASM' ? 22 : 18) - this.pos.y) / Math.min(d, 1300), -.26, .06); }
+      if ((this.kind === 'ASM' || this.kind === 'SSM') && d > this.term * .35) { r.y = d * clamp(((this.kind === 'ASM' ? 15 : 18) - this.pos.y) / Math.min(d, 1300), -.26, .06); }
       r.normalize(); const ang = Math.acos(clamp(r.dot(this.f), -1, 1)), max = (d < this.term ? this.t1 : this.t0) / 57.3 * clamp(this.speed / (this.top * .62), .48, 1) * dt * (this.age < .35 ? .25 : 1);
       if (ang > 1e-5) { const w = Math.min(1, max / ang), s = Math.sin(ang) || 1; turned = w * ang; this.f.multiplyScalar(Math.sin((1 - w) * ang) / s).addScaledVector(r, Math.sin(w * ang) / s).normalize(); }
     }
@@ -154,7 +154,9 @@ export class Missile {
     let v = Math.max(60, this.speed * KNOT), slope = v < 120 ? -.22 : v < 185 ? -1 / 9 : -.02, end = false; const h = t2.set(this.f.x, 0, this.f.z);      // fast: stretch the glide, slow: hold the speed
     if (T) {
       const r = t1.copy(T.pos).sub(this.pos); r.y += 6; const d = r.length(); if (d < this.fuse) return 'hit'; if (T.vd) r.addScaledVector(T.vd, T.speed * (T.scale ?? 1) * Math.min(20, d / this.speed));
-      const flat = Math.hypot(r.x, r.z), sight = r.y / Math.max(1, flat); h.set(r.x, 0, r.z); end = d < this.term || sight < -.3; if (end || sight < slope * 2.2) slope = sight;
+      const flat = Math.hypot(r.x, r.z), sight = r.y / Math.max(1, flat), up = -r.y; h.set(r.x, 0, r.z);
+      // top attack: stay high until the target is almost below, then fall on the deck at a steep angle. Without enough height it flies straight in.
+      this.dive ||= up > 500 ? flat < up * .42 + this.speed * .75 : flat < 2500; end = this.dive; if (end) slope = sight; else if (up < 900) slope = v > 125 ? 0 : sight; else if (sight < slope * 2.2 && up > 3800) slope = Math.max(sight, -.3);
     }
     if (this.age < .8) slope = -.1; h.normalize(); h.y = slope; h.normalize(); const a = Math.acos(clamp(h.dot(this.f), -1, 1)), m = (end ? this.t1 : this.t0) / 57.3 * dt;      // falls clear before the wings open
     if (a > 1e-5) { const w = Math.min(1, m / a), s = Math.sin(a) || 1; this.f.multiplyScalar(Math.sin((1 - w) * a) / s).addScaledVector(h, Math.sin(w * a) / s).normalize(); }
@@ -175,48 +177,7 @@ export const carry = (key, role) => LOADS[key]?.[roleFor(key, role)] || JETS[key
 // an F-35 with air-to-air missiles only is found later by every radar (share of the reach)
 export const stealth = j => j.key === 'F35' && !j.max?.asm ? .84 : 1;
 // how far the anti-ship weapon reaches from here: the glide bomb lives on the height and speed it is released with
-export const asmRange = j => j.arm === 'HARM' ? (j.pos.y < 3000 ? 26000 + 16000 * clamp((j.pos.y - 100) / 2900, 0, 1) : 42000 + 16000 * clamp((j.pos.y - 3000) / 6000, 0, 1)) : j.arm === 'JSOW' ? clamp(9 * .85 * (j.pos.y + ((j.speed * KNOT) ** 2 - 25600) / 19.62), 2500, 60000) : 38000;
-
-// One enemy fighter pilot: attack runs, overshoot, break, evade; shots are rationed by game.shotGap.
-export class Pilot {
-  constructor(jet, anchor, slot) { this.j = jet; this.anchor = anchor; this.slot = slot; this.state = 'ATTACK'; this.t = 0; this.lockT = 0; this.side = pick([-1, 1]); this.bias = rnd(-60, 60); this.wait = rnd(2, 6); this.aim = null; this.think = 0; this.burst = 0; }
-  update(G, dt) {
-    const j = this.j, P = this.foe || G.player, me = P === G.player, to = V().copy(P.pos).sub(j.pos), d = to.length(), dir = to.clone().divideScalar(d || 1), front = j.f.dot(dir); j.cooldown(dt); this.t -= dt; this.wait -= dt;
-    let goal = null, gain = 1.5, sp = 480 + this.bias, limit = .6; const seen = (!me || !G.playerSafe) && P.hp > 0;
-    const inc = G.missiles.find(m => (this.blue ? !m.mine && !m.friend : m.mine || m.friend) && m.target === j && m.pos.distanceTo(j.pos) < (m.kind === 'LRM' ? 4200 : 1700));
-    if (inc && this.state !== 'EVADE') { this.state = 'EVADE'; this.t = rnd(2.2, 3.6); this.side = pick([-1, 1]); if (Math.random() < .7) { const k = inc.kind === 'SRM' ? 'flare' : 'chaff'; if (j.n[k] > 0) { j.n[k]--; G.decoy(j, k === 'chaff'); } } }
-    if (this.state !== 'ATTACK' && this.t <= 0) this.state = 'ATTACK';
-    const right = V().crossVectors(j.vd, UP).normalize();
-    if (this.state === 'EVADE') { goal = right.multiplyScalar(this.side).addScaledVector(j.vd, .25); goal.y += Math.sin(this.t * 2.1) * .35; gain = 3; limit = .9; sp = 600; j.abCmd = true; }
-    else if (this.state === 'EXTEND') { goal = V().copy(j.vd).addScaledVector(right, this.side * .25); goal.y = .12; sp = 600; j.abCmd = false; }
-    else if (this.anchor && this.anchor.hp > 0 && !(seen && d < 7000)) {      // escort: hold the slot beside the bomber
-      const a = this.anchor, s = V().crossVectors(a.vd, UP).normalize(), g = V().copy(a.pos).addScaledVector(s, this.slot[0]).addScaledVector(a.vd, 900 - this.slot[1]); g.y += 180;
-      const gap = V().copy(a.pos).addScaledVector(a.vd, -this.slot[1]).sub(j.pos).dot(a.vd); goal = g.sub(j.pos); sp = clamp(a.speed + gap * .25, 260, 640); gain = .9; j.abCmd = false;
-    } else {
-      this.think -= dt; if (!this.aim || this.think <= 0) { this.think = rnd(.1, .22); const lead = Math.min(2.4, d / 1200) * rnd(.35, .7); this.aim = V().copy(P.pos).addScaledVector(P.vd, P.speed * P.scale * lead).add(t1.set(rnd(-24, 24), rnd(-24, 24), rnd(-24, 24))); }
-      if (d < 2600) limit = .85; goal = this.aim.clone().sub(j.pos); if (!seen) { this.ring = (this.ring ?? rnd(0, 6.28)) + dt * .06; goal = V(G.base.x + Math.sin(this.ring) * 7000, 3200, G.base.z + Math.cos(this.ring) * 7000).sub(j.pos); } sp = clamp(P.speed + (d > 5000 ? 140 : d > 1800 ? 40 : -20) + this.bias, 360, 720); j.abCmd = d > 9000 || (front < .2 && d < 4000);
-      if (d < 520 || (front < -.2 && d < 1500 && Math.random() < dt * .4)) { this.state = 'EXTEND'; this.t = rnd(3, 5.5); this.side = pick([-1, 1]); }
-    }
-    // two aircraft circling each other forever: leave and come back
-    this.circle = this.state === 'ATTACK' && (d < 3000 ? front < .98 : d < 5000 && !this.locking) ? (this.circle || 0) + dt : 0; if (this.circle > 14) { this.circle = 0; this.state = 'EXTEND'; this.t = rnd(5, 8); this.side = pick([-1, 1]); }
-    // stay out of the ground
-    const agl = j.pos.y - G.world.height(j.pos.x + j.vd.x * 900, j.pos.z + j.vd.z * 900), low = Math.min(agl, j.pos.y - G.world.height(j.pos.x, j.pos.z)); goal.normalize();
-    if (low < 420 + Math.max(0, -j.vd.y) * 900 || low - j.pullOut(4.5) < 500) { goal.y = Math.max(goal.y, .55); goal.normalize(); gain = 3; limit = 1; }
-    if (j.pos.y > 10500) goal.y = Math.min(goal.y, -.1);
-    j.thr = clamp(j.trim + (sp - j.speed) * .0035, .12, 1); if (j.speed > sp + 60) j.abCmd = false; else if (sp - j.speed > 130) j.abCmd = true;
-    j.steer(goal.normalize(), gain, dt, limit); j.physics(dt); j.pos.y = Math.max(j.pos.y, G.world.height(j.pos.x, j.pos.z) + 25);
-    // weapons
-    const sig = P.sig * stealth(P) * (P.ab ? 1.18 : 1), ir = d < 4200 && front > .86, rad = d < Math.min(this.sight || 1e9, 13500 * Math.min(1.1, .55 + sig * .5)) && front > .8; this.locking = false;
-    if (seen && (ir || rad) && this.state === 'ATTACK') {
-      this.lockT += dt * (this.dull || 1); this.locking = true;
-      if (this.lockT > (ir ? 2 : 3.6) && (!me || G.shotGap <= 0) && this.wait <= 0) { const k = ir && j.n.srm > 0 ? 'srm' : rad && d > 2500 && j.n.lrm > 0 ? 'lrm' : null; if (k) { j.n[k]--; this.wait = rnd(9, 15); this.lockT = 0; if (me) G.shotGap = G.gap; const m = G.fire(j, k.toUpperCase(), P, false); if (this.blue) m.friend = true; else if (RED[j.key]) m.mesh = k === 'srm' ? 'PL10' : 'PL15'; } }
-    } else this.lockT = Math.max(0, this.lockT - dt * 2);
-    if (seen && d < 1100 && front > .95 && !(this.blue && !j.n.gun) && this.state === 'ATTACK') {      // one-second bursts at the lead point
-      this.trig = (this.trig ?? 0) + dt; this.burst -= dt; if (this.trig > 3.4) this.trig = 0;
-      if (this.trig < 1 && this.burst <= 0) { this.burst = .09; const e = .015, a = V().copy(P.pos).addScaledVector(P.vd, P.speed * P.scale * d / 1450).sub(j.pos).normalize(); if (a.dot(j.f) > .97) G.bullet(j, a.add(t1.set(rnd(-e, e), rnd(-e, e), rnd(-e, e))).normalize(), false, me ? null : P); }
-    }
-  }
-}
+export const asmRange = j => j.arm === 'HARM' ? (j.pos.y < 3000 ? 26000 + 16000 * clamp((j.pos.y - 100) / 2900, 0, 1) : 42000 + 16000 * clamp((j.pos.y - 3000) / 6000, 0, 1)) : j.arm === 'JSOW' ? clamp(9 * .85 * (j.pos.y - 550 + ((j.speed * KNOT) ** 2 - 25600) / 19.62), 2500, 60000) : 38000;
 
 export class Bomber extends Body {
   constructor(key, pos, base) { super(key); const c = this.c = BOMBERS[key]; this.pos.copy(pos); this.hp = this.maxHp = c.hp; this.sig = c.sig; this.speed = c.speed + rnd(-18, 18); this.big = true; this.cm = c.cm; this.cmT = 0; this.jink = 0; this.side = 1; this.left = c.bombs; this.gap = 0; this.face(t1.set(base.x - pos.x, 0, base.z - pos.z)); this.bank = 0; }
